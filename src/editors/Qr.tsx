@@ -75,7 +75,6 @@ export function QrEditor() {
           <span className={`chip ${est.version <= 3 ? "ok" : "warn"}`}>Version {est.version} · {est.modules}×{est.modules} modules</span>
           <span className="chip">{c.build.baseUrl.length} characters</span>
         </div>}
-        <Issues path="build.baseUrl" />
       </Section>
       <Section title="Code" right={<button className={`btn sm ${stale || !c.qr.file ? "accent" : ""}`} disabled={busy || !/^https?:\/\//.test(c.build.baseUrl)} onClick={generate}>{Icon.refresh}{c.qr.file ? "Regenerate" : "Generate"}</button>}>
         <Issues path="qr.url" /><Issues path="qr.file" /><Issues path="qr.version" />

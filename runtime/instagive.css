@@ -14,8 +14,9 @@
   --c-muted:rgba(255,255,255,.74);
   --font:system-ui,-apple-system,"Segoe UI",sans-serif;
   --font-title:var(--font);
+  --font-head:var(--font); --w-head:300;
   --font-hand:"Bradley Hand","Segoe Print",cursive;
-  --t-big:300 clamp(32px,4.4vw,44px)/1.08 var(--font);
+  --t-big:var(--w-head) clamp(32px,4.4vw,44px)/1.08 var(--font-head);
   --t-bold:700 18px/1.3 var(--font);
   --t-bold-s:700 16px/1.3 var(--font);
   --t-small:400 13px/1.4 var(--font);
@@ -140,7 +141,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .dz-head{display:flex;flex-direction:column;gap:8px}
 .kicker{margin:0;border-left:4px solid var(--c-emphasis);padding:6px 0 6px 14px;font:var(--t-bold);color:var(--c-ink)}
 .dz h1,.thanks h1{margin:0;font:var(--t-big);letter-spacing:-.02em;color:var(--c-ink);text-wrap:balance}
-.dz h1 em,.thanks h1 em{font-style:normal;font-weight:300;color:var(--c-emphasis)}
+.dz h1 em,.thanks h1 em{font-style:normal;font-weight:inherit;color:var(--c-emphasis)}
 .dz .lede{margin:-8px 0 0;font:var(--t-small);line-height:1.6;color:var(--c-ink)}
 .match{display:flex;flex-direction:column;gap:6px;margin-top:-6px}
 .match p{margin:0;font:var(--t-small);color:var(--c-ink)}

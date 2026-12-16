@@ -55,7 +55,7 @@ a{color:var(--accent)}
 .savestate{font-size:12px;color:var(--faint);white-space:nowrap}
 .savestate.err{color:var(--err)}
 .work{display:grid;grid-template-columns:252px 420px 1fr;min-height:0}
-.work.wide-editor{grid-template-columns:252px 560px 1fr}
+.work.full{grid-template-columns:252px 1fr}
 
 /* ---------- Buttons ---------- */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--ink);background:transparent;color:var(--ink);font-family:var(--display);font-weight:400;font-size:14px;white-space:nowrap;transition:background .12s,border-color .12s,color .12s}
@@ -116,10 +116,54 @@ a.btn{text-decoration:none}
 .setbar button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--warmth)}
 
 /* ---------- Editor panel ---------- */
-.editor{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;min-width:0}
-.ed-head{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--warmth) 94%,transparent);backdrop-filter:blur(8px);padding:16px 18px 12px;border-bottom:1px solid var(--line-2)}
+.editor{background:var(--bg);border-right:1px solid var(--line);overflow-y:auto;min-width:0}
+.ed-head{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(8px);padding:16px 18px 10px}
 /* A stage's page is its parts, one under the other, each with its own sticky heading */
 .part + .part{border-top:1px solid var(--ink)}
+
+/* Details: a full page. Brand and campaign side by side, the typeface across the bottom */
+.editor.stage-details{background:var(--bg);border-right:0;container:details / inline-size}
+.details-page{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;width:min(100%,720px);margin:0 auto;padding:20px 20px 56px}
+.details-page > .part{min-width:0;border-top:0}
+.details-page > .part .ed-head{position:static;background:none;backdrop-filter:none;padding:0 2px 12px}
+.details-page > .part .ed-body{padding:0}
+@container details (min-width:1000px){
+  .details-page{grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,1240px);align-items:start;padding:24px 28px 64px}
+  .details-page > .part:last-child{grid-column:1 / -1}
+}
+
+/* The typeface samples: a tile for each face, the letters set in it */
+.type-body{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.faces{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:1px;padding:1px}
+.face{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-width:0;height:116px;padding:10px 6px 9px;border:0;border-radius:0;font:inherit;background:var(--panel);box-shadow:0 0 0 1px var(--line);cursor:pointer;transition:background .12s}
+.face:hover{background:var(--k2)}
+.face input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.face .ag{display:grid;place-items:center;height:48px;font-size:46px;line-height:1;font-weight:400;color:var(--ink)}
+.face .nm{max-width:100%;font-size:12px;line-height:1.2;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.face i{position:absolute;top:7px;right:7px;width:16px;height:16px;border-radius:50%;background:var(--ink);display:grid;place-items:center}
+.face i svg{width:10px;height:10px;stroke:var(--warmth);fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.face.on{z-index:1;background:var(--k4);box-shadow:0 0 0 2px var(--ink)}
+.face.on .nm{color:var(--ink);font-weight:500}
+.face:has(input:focus-visible),.face.add:focus-visible{z-index:2;outline:2px solid var(--accent);outline-offset:2px}
+.face.add .ag{color:var(--muted)}
+.face.add .ag svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round}
+.face.add:hover .ag,.face.add.open .ag,.face.add.open .nm{color:var(--ink)}
+.face.add.open{background:var(--k4)}
+.face-add{display:flex;flex-direction:column;gap:7px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--k2)}
+.face-add .row{flex-wrap:wrap}
+.face-add .inp{flex:1 1 210px;width:auto}
+.face-add .or{color:var(--muted);font-size:12px}
+.face-add .btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.type-sample{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0;padding:18px;border-radius:var(--r)}
+.type-sample small{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.7}
+.type-sample b{font-size:30px;line-height:1.1;font-weight:300;letter-spacing:-.02em;text-wrap:balance}
+.type-sample p{margin:0;font-size:14.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.type-sample .give{display:flex;flex-direction:column;width:min(100%,260px);margin-top:4px;padding:12px 16px;border-radius:4px}
+.type-sample .give strong{font-size:18px;line-height:1.3;font-weight:700}
+.type-sample .give span{font-size:13px;opacity:.92}
+@container details (min-width:1000px){
+  .type-body{grid-template-columns:minmax(0,1fr) 340px;align-items:start;gap:24px}
+}
 .part:not(:last-child) .ed-body{padding-bottom:26px}
 /* Stories: the story circles stay in reach, and the story's own heading scrolls with the page */
 .stabs{position:sticky;top:0;z-index:6;padding:12px 12px 6px;background:color-mix(in srgb,var(--warmth) 94%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line-2)}
@@ -142,16 +186,16 @@ a.btn{text-decoration:none}
 .ed-head h2 .row{font-family:var(--font);font-size:13px;font-weight:400}
 .ed-head h2 .row > :first-child{font-family:var(--rkd-type-intro-family);font-size:24px;font-weight:var(--rkd-type-intro-weight)}
 .ed-head p{margin:4px 0 0;color:var(--muted)}
-.ed-body{padding:6px 18px 40px;counter-reset:sec}
-.sec{padding:16px 0;border-bottom:1px solid var(--line-2)}
-.sec:last-child{border-bottom:0}
-.sec-h{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.ed-body{display:flex;flex-direction:column;gap:12px;padding:4px 14px 36px;counter-reset:sec}
+/* Each section is a card with its own title bar, so one ends where the next begins */
+.sec{min-width:0;padding:14px 16px 16px;background:var(--panel);border:1px solid var(--k18);border-radius:var(--r);box-shadow:var(--shadow)}
+.sec-h{display:flex;align-items:center;gap:8px;min-height:40px;margin:-14px -16px 14px;padding:6px 16px;background:var(--k4);border-bottom:1px solid var(--k12);border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0}
 .sec-h h3{margin:0;font-size:12px;color:var(--ink);font-family:var(--rkd-type-eyebrow-family);font-weight:var(--rkd-type-eyebrow-weight);letter-spacing:var(--rkd-type-eyebrow-letter-spacing);text-transform:var(--rkd-type-eyebrow-transform);line-height:var(--rkd-type-eyebrow-line-height)}
 .sec-h h3::before{counter-increment:sec;content:counter(sec,decimal-leading-zero) " // "}
 .sec-h p{margin:0}
 .sec-h h3{white-space:nowrap}
 .sec-h .chips{justify-content:flex-end}
-.sec > p.lede{margin:-6px 0 12px;color:var(--muted)}
+.sec > p.lede{margin:-2px 0 12px;color:var(--muted)}
 .fields{display:flex;flex-direction:column;gap:14px}
 /* The review list: every autofilled value, in one place */
 .rv{display:flex;flex-direction:column;gap:20px;text-align:left}
@@ -173,12 +217,12 @@ a.btn{text-decoration:none}
 .more-h:hover b{text-decoration:underline;text-underline-offset:3px}
 .more-h:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-sm)}
 .more-b.fields{padding:8px 0 6px}
-.more.block{margin-top:0;border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+.more.block{margin-top:0;padding:0 16px;background:var(--panel);border:1px solid var(--k18);border-radius:var(--r);box-shadow:var(--shadow)}
 .more.block > .more-h{min-height:46px}
-.more.block > .more-b > .sec:first-child{padding-top:8px}
-.more.block > .more-b > .sec:last-child{border-bottom:0}
-.sec + .more.block{border-top:0}
-.more.block:last-child{border-bottom:0}
+.more.block > .more-b{padding-bottom:4px}
+.more.block > .more-b > .sec{padding:16px 0;background:none;border:0;border-top:1px solid var(--line-2);border-radius:0;box-shadow:none}
+.more.block > .more-b > .sec > .sec-h{min-height:0;margin:0 0 12px;padding:0;background:none;border:0;border-radius:0}
+.more.block > .more-b > .sec > p.lede{margin:-6px 0 12px}
 @media (prefers-reduced-motion:reduce){.more-h .chev svg{transition:none}}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
@@ -341,10 +385,99 @@ a.btn{text-decoration:none}
 .desk{position:relative;width:100%;border-radius:var(--r);background:radial-gradient(ellipse 120% 80% at 28% 0%,color-mix(in srgb,var(--warmth) 62%,transparent),transparent 62%),var(--k8);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden;user-select:none;touch-action:none}
 .desk .pz{position:absolute;transform-origin:center;cursor:grab;box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 25%,transparent),0 6px 14px -6px color-mix(in srgb,var(--ink) 35%,transparent);background:var(--warmth)}
 .desk .pz img{display:block;width:100%;height:100%;object-fit:fill;pointer-events:none}
-.desk .pz.sel{outline:2px solid var(--accent);outline-offset:1px}
+/* "picked", not "sel": .sel is the dropdown's class, and its padding squeezed the art inside a selected piece */
+.desk .pz.picked{outline:2px solid var(--accent);outline-offset:1px}
 .desk .pz:active{cursor:grabbing}
 .desk .pz .qrm{position:absolute;border:1.5px solid var(--accent);background:color-mix(in srgb,var(--red) 14%,transparent)}
 .desk .grid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(color-mix(in srgb,var(--ink) 5%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--ink) 5%,transparent) 1px,transparent 1px)}
+.desk .pz{touch-action:none}
+.desk .pz:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.desk .pz .ord{position:absolute;left:-9px;top:-9px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;display:grid;place-items:center;background:var(--ink);color:var(--warmth);font-family:var(--mono);font-size:10.5px;line-height:1;pointer-events:none}
+.desk .pz.picked .ord{background:var(--accent)}
+/* the selected piece: a handle on each corner to size it, one above the top edge to tilt it */
+.desk .pz .hd{position:absolute;z-index:2;width:12px;height:12px;border-radius:2px;background:var(--warmth);border:1.5px solid var(--accent);touch-action:none}
+.desk .pz .hd::before{content:"";position:absolute;inset:-7px}
+.desk .pz .hd.nw{left:-7px;top:-7px;cursor:nwse-resize}
+.desk .pz .hd.ne{right:-7px;top:-7px;cursor:nesw-resize}
+.desk .pz .hd.sw{left:-7px;bottom:-7px;cursor:nesw-resize}
+.desk .pz .hd.se{right:-7px;bottom:-7px;cursor:nwse-resize}
+.desk .pz .hd.tilt{left:50%;top:-34px;margin-left:-6px;border-radius:50%;cursor:grab}
+.desk .pz .hd.tilt::after{content:"";position:absolute;left:50%;top:100%;width:1.5px;height:20px;margin-left:-.75px;background:var(--accent);pointer-events:none}
+.desk .pz .read{position:absolute;left:50%;top:calc(100% + 12px);padding:3px 8px;border-radius:var(--r-sm);background:var(--ink);color:var(--warmth);font-family:var(--mono);font-size:11px;white-space:nowrap;pointer-events:none}
+
+/* ---------- Mailer: the whole page is the canvas, with the selected thing's box docked below ---------- */
+.editor.stage-mailer{display:flex;flex-direction:column;background:var(--bg);border-right:0}
+.editor.stage-mailer > .part{flex:1;min-height:0;display:flex;flex-direction:column}
+.mpage{flex:1;min-height:600px;display:flex;flex-direction:column}
+.mhead{position:static;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 28px;padding:16px 24px 12px;background:none;backdrop-filter:none}
+.mhead p{max-width:64ch}
+.mtools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.mtools .btn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--warmth)}
+.mtools .toggle{align-items:center;margin-left:6px}
+.mnote{min-height:40px;padding:0 24px}
+.mnote .issues{margin-bottom:6px}
+.mcanvas{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:8px 40px 20px;container-type:size}
+.mcanvas{isolation:isolate} /* the pieces' layers stay under the floating box */
+.mcanvas.off{container-type:normal}
+.mcanvas .desk{flex:none;width:min(100%,calc((100cqh - 150px) * var(--dw) / var(--dh)));overflow:visible}
+.mcanvas .desk .grid{border-radius:inherit}
+/* the mailer's own words, drawn where donors see them: each is a button that opens its box */
+.mc{border:0;background:none;font:inherit;color:inherit;cursor:pointer;border-radius:var(--r-sm);outline:1.5px dashed transparent;outline-offset:5px;transition:outline-color .12s}
+.mc:hover{outline-color:var(--k40)}
+.mc.picked{outline:2px solid var(--accent)}
+.mc:focus-visible{outline:2px solid var(--accent)}
+.mc-title{display:flex;align-items:center;gap:14px;max-width:100%;padding:0;font-size:21px;line-height:1.05;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+.mc-title img{height:36px;width:auto;max-width:180px;display:block}
+.mc-title img + span{padding-left:14px;border-left:2px solid var(--red)}
+.mc-title span{padding:4px .2em 4px 0;white-space:nowrap}
+.mc .empty,.mc.empty{font-family:var(--font);font-size:13px;font-weight:400;letter-spacing:0;color:var(--muted)}
+.mc-bar{display:flex;align-items:center;justify-content:center;gap:22px;max-width:100%}
+.mc-note{padding:2px 4px;font-size:24px;line-height:1;font-weight:600;transform:rotate(-5deg);white-space:nowrap}
+.mc-note.empty{transform:none}
+.mc-qr{flex:none;width:52px;height:52px;display:grid;place-items:center;border-radius:4px;background:var(--panel);box-shadow:var(--shadow),0 0 0 1px var(--line);color:var(--faint)}
+.mc-qr img{width:100%;height:100%;display:block;border-radius:inherit}
+.mc-qr svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.6}
+.mc-open{padding:9px 14px;border-radius:4px;font-size:12px;line-height:1.2;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+/* The dock under the canvas: the box for whatever is selected. It keeps its room when nothing is, so choosing
+   a piece never resizes the desk under the pointer. */
+.mstage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+/* The box for whatever is selected floats over the foot of the canvas (or its head, when it would sit on the
+   selection). It takes no room of its own, so the desk is one size whatever is selected. */
+.mdock{position:absolute;z-index:20;left:50%;bottom:16px;translate:-50% 0;width:min(100% - 48px,900px);container:mbox / inline-size;transition:opacity .12s}
+.mdock.up{bottom:auto;top:4px}
+.mdock.w1{width:min(100% - 48px,520px)}
+.mdock.w2{width:min(100% - 48px,700px)}
+.mdock.away{opacity:.1;pointer-events:none}
+.mbox{position:relative;background:var(--panel);border:1px solid var(--ink);border-radius:var(--r);box-shadow:0 18px 44px -16px color-mix(in srgb,var(--ink) 55%,transparent),0 2px 8px -2px color-mix(in srgb,var(--ink) 22%,transparent)}
+.mbox > header{display:flex;align-items:center;gap:8px;min-height:40px;padding:5px 8px 5px 14px;background:var(--k4);border-bottom:1px solid var(--k12);border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0}
+.mbox > header img{width:30px;height:24px;object-fit:cover;border-radius:3px;box-shadow:0 0 0 1px var(--line);flex:none}
+.mbox > header b{font-family:var(--rkd-type-subhead-family);font-weight:var(--rkd-type-subhead-weight);color:var(--ink);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mbox > header b{flex:0 0 auto;max-width:38%}
+.mbox > header .muted{flex:0 100 auto;min-width:0;font-family:var(--mono);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mbox > header .btn[aria-expanded="true"]{background:var(--ink);color:var(--warmth)}
+.mbox-b{max-height:min(46vh,340px);padding:12px 16px 14px;overflow:auto}
+/* narrow: the name and the hotspot share a row, the alt text takes the next; the one-line hints make way */
+.mbox-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:start}
+.mbox-row > :nth-child(2){grid-row:2;grid-column:1 / -1}
+.mbox-row .hint{display:none}
+.mbox-row .ta{resize:none}
+.mbox-nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:12px;align-items:start}
+/* More options opens above the box, over the foot of the canvas, so the desk keeps its size */
+.mbox-more{position:absolute;left:-1px;right:-1px;bottom:calc(100% + 8px);z-index:5;display:flex;flex-direction:column;gap:10px;padding:14px 16px;background:var(--panel);border:1px solid var(--ink);border-radius:var(--r);box-shadow:0 10px 30px -14px color-mix(in srgb,var(--ink) 35%,transparent),var(--shadow)}
+.mbox-more .hint{margin:0;color:var(--muted);font-size:12px}
+.mdock.up .mbox-more{bottom:auto;top:calc(100% + 8px)}
+@container mbox (min-width:520px){
+  .mbox-row.two{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+  .mbox-row.two > :nth-child(2){grid-row:auto;grid-column:auto}
+  .mbox-row.two .hint{display:block}
+}
+@container mbox (min-width:760px){
+  .mbox-row{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) auto}
+  .mbox-row > :nth-child(2){grid-row:auto;grid-column:auto}
+  .mbox-row .hint{display:block}
+  .mbox-row.two{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+  .mbox-row.desk-row{grid-template-columns:repeat(3,minmax(0,130px)) repeat(2,minmax(0,1fr));align-items:center}
+}
 .plist{display:flex;flex-direction:column;gap:4px}
 .pli{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:var(--r-sm);border:1px solid transparent;background:none;text-align:left;width:100%}
 .pli:hover{background:var(--k4)}

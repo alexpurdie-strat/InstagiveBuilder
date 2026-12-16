@@ -2,7 +2,7 @@
    One page, no framework: the printed mailer view (#mailer) and the story experience (stories, donation page,
    checkout, thank-you), built from window.INSTAGIVE.config. A config-driven port of the Digital Stories prototype
    (blueprint §6–10). In preview mode the builder drives it with postMessage:
-     ig:config {config, at}   rebuild with a new config, then go to `at`
+     ig:config {config, at, fonts}  rebuild with a new config, then go to `at`; `fonts` is its font stylesheet
      ig:goto {at}             go to a step: {view, set, step: n|"donate"|"checkout"|"thanks", t, freeze, dedicate, intro}
      ig:freeze {t} / ig:play  hold the story clock at t ms, or let it run
      ig:measure {id}          fit check (blueprint §14.5); answers ig:fit {id, layout, issues}
@@ -17,11 +17,28 @@
   const EDIT = { on: false }; // builder preview only; outlives a rebuild
   const start = (config, at) => { if (current) current.destroy(); current = boot(config, at); return current; };
 
+  /* Builder preview only: the builder names the font stylesheet for the config it sends, so a change of
+     typeface shows without a reload. The fit check waits on it before it measures. */
+  let fontsReady = Promise.resolve();
+  function useFonts(href){
+    if (typeof href !== "string" || href.indexOf("https://fonts.googleapis.com/") !== 0) return;
+    const old = [...document.querySelectorAll('link[rel="stylesheet"]')].filter(l => l.href.indexOf("https://fonts.googleapis.com/") === 0);
+    if (old.some(l => l.href === href)) return;
+    const el = document.createElement("link");
+    el.rel = "stylesheet"; el.href = href;
+    fontsReady = new Promise(done => {
+      el.onload = () => { old.forEach(l => l.remove()); done(); };
+      el.onerror = done;
+      setTimeout(done, 4000);
+    });
+    document.head.appendChild(el);
+  }
+
   if (BOOT.preview){
     addEventListener("message", e => {
       const m = e.data;
       if (!m || typeof m.type !== "string" || m.type.indexOf("ig:") !== 0) return;
-      if (m.type === "ig:config") start(m.config, m.at || (current && current.at()));
+      if (m.type === "ig:config"){ useFonts(m.fonts); start(m.config, m.at || (current && current.at())); }
       else if (m.type === "ig:edit"){ EDIT.on = !!m.on; if (current) current.command(m); }
       else if (current) current.command(m);
     });
@@ -70,10 +87,25 @@
       "--c-on-primary": col.onPrimary || "#FFFFFF", "--c-pulse": rgba(col.primary, .75), "--c-pulse0": rgba(col.primary, 0),
       "--c-hand": C.mailer.scanNoteColor || col.ink,
       "--font": `"${C.brand.fonts.body}",system-ui,-apple-system,"Segoe UI",sans-serif`,
+      /* the big headlines: their own face when the campaign sets one, at its weight */
+      "--font-head": `"${C.brand.fonts.head || C.brand.fonts.body}","${C.brand.fonts.body}",system-ui,-apple-system,"Segoe UI",sans-serif`,
+      "--w-head": String(C.brand.fonts.headWeight || 300),
       "--font-title": `"${C.brand.fonts.mailerTitle}","${C.brand.fonts.body}",system-ui,sans-serif`,
       "--font-hand": `"${C.brand.fonts.handwriting}","Bradley Hand","Segoe Print",cursive`,
     };
     for (const k in vars) root.setProperty(k, vars[k]);
+    /* the client's own font files, when the campaign carries them (shared/fonts.ts writes the same rules) */
+    {
+      const FORMAT = { woff2: "woff2", woff: "woff", ttf: "truetype", otf: "opentype" };
+      const name = String(C.brand.fonts.body || "").replace(/["\\<>{};\n\r]/g, "").trim();
+      const css = (C.brand.fonts.files || []).map(f => {
+        const format = FORMAT[String(f.path).split(".").pop().toLowerCase()];
+        return format ? `@font-face{font-family:"${name}";src:url("${A(f.path)}") format("${format}");font-weight:${/^\d{1,4}( \d{1,4})?$/.test(f.weight) ? f.weight : "400"};font-style:normal;font-display:swap}` : "";
+      }).join("");
+      let own = document.getElementById("ig-own-faces");
+      if (css && !own) { own = document.createElement("style"); own.id = "ig-own-faces"; document.head.appendChild(own); }
+      if (own && own.textContent !== css) own.textContent = css;
+    }
     document.title = `${C.org.shortName || C.org.name} Stories`;
 
     /* ---------- Story set (review toggle: ?option=N) ---------- */
@@ -736,6 +768,11 @@
 
     /* ---------- Fit check (blueprint §14.5): measured after fonts load ---------- */
     async function measure(){
+      await fontsReady;
+      /* ask for the faces by name: a stylesheet that has only just arrived hasn't started loading them */
+      const faces = [300, 400, 700].map(w => document.fonts.load(`${w} 16px "${C.brand.fonts.body}"`).catch(() => {}));
+      faces.push(document.fonts.load(`${C.brand.fonts.headWeight || 300} 16px "${C.brand.fonts.head || C.brand.fonts.body}"`).catch(() => {}));
+      await Promise.race([Promise.all(faces), new Promise(r => setTimeout(r, 3000))]);
       await document.fonts.ready;
       const issues = [];
       const add = (level, code, msg) => { if (!issues.some(i => i.msg === msg)) issues.push({ level, code, msg }); };
