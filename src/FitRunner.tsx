@@ -3,6 +3,7 @@
    What it finds lands on the checklist, on the step that fixes it. Nobody has to remember to run it. */
 import { useEffect, useRef } from "react";
 import { QA_SIZES, fitCurrent, fitKey } from "../shared/fit.ts";
+import { fontsHref } from "../shared/fonts.ts";
 import type { Config, FitIssue, QaRun } from "../shared/schema.ts";
 import { previewUrl } from "./api.ts";
 
@@ -62,7 +63,7 @@ export function FitRunner({ slug, config, raw, saved, onBusy, onDone }: {
       const el = ref.current; if (!el) return;
       await ready.current!.p;
       const n = ++runs.current;
-      post({ type: "ig:config", config: latest.current.config, at: HOLD });
+      post({ type: "ig:config", config: latest.current.config, fonts: fontsHref(latest.current.config), at: HOLD });
       await frame(); await frame();
       const results: QaRun["results"] = [];
       for (const [w, h] of QA_SIZES) {

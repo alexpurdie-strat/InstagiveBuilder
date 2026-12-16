@@ -15,14 +15,15 @@ import { Head } from "./index.tsx";
 /* What the page still needs. The fit check runs by itself (FitRunner) and its findings are rows here like any
    other; Go on one of them also turns the preview to the size it shows at. */
 export function ChecksEditor() {
-  const { project, issues, select, fitBusy } = useEd();
+  const { project, issues, select, reveal, fitBusy } = useEd();
   const n = countBy(issues) as Record<string, number>;
   const errors = issues.filter((i) => i.level === "error");
   /* Needed before it ships (to fix, then to do), and notes that are fine to leave */
   const todo = [...errors, ...issues.filter((i) => i.level === "warn")];
   const optional = issues.filter((i) => i.level === "info");
   const todoCount = todo.length - errors.length;
-  const go = (i: Issue) => { select(i.step); if (i.size) showPreviewSize(i.size[0], i.size[1]); };
+  /* On the mailer's canvas nothing is open until something is selected, so Go selects what the row is about */
+  const go = (i: Issue) => { if (i.step === "mailer" && /^mailer\.(pieces\.\d|title|scanNote|openLabel|desk)/.test(i.path)) reveal(i.path); else select(i.step); if (i.size) showPreviewSize(i.size[0], i.size[1]); };
   const row = (i: Issue, k: number) => (
     <div key={k} className={`issue ${i.level}`}>{i.level === "info" ? Icon.info : Icon.warn}
       <span><b>{stepName(i.step)}</b> · {plainMsg(i)}</span>

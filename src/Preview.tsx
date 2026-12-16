@@ -1,6 +1,7 @@
 /* Live preview: the real runtime in an iframe, fed the unsaved config over postMessage. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { resolvedConfig } from "../shared/color.ts";
+import { fontsHref } from "../shared/fonts.ts";
 import { HOLD_T, holdT, storyLabels, type Config, type PreviewAt, type StepId } from "../shared/schema.ts";
 import { storyStep } from "../shared/validate.ts";
 import { fileUrl, previewUrl } from "./api.ts";
@@ -61,7 +62,7 @@ export function Frame({ slug, config, at, w, h, scale, onMsg, live = true, title
       const m = e.data as Msg;
       if (m.type === "ig:ready") {
         ready.current = true;
-        post({ type: "ig:config", config: latest.current.config, at: latest.current.at });
+        post({ type: "ig:config", config: latest.current.config, fonts: fontsHref(latest.current.config), at: latest.current.at });
       }
       latest.current.onMsg?.(m, post);
     };
@@ -79,7 +80,7 @@ export function Frame({ slug, config, at, w, h, scale, onMsg, live = true, title
     const t = setTimeout(() => {
       const now = latest.current.at;
       const playingStory = !!now && now.view === "stories" && typeof now.step === "number" && !now.freeze;
-      post({ type: "ig:config", config: latest.current.config, at: playingStory ? null : now });
+      post({ type: "ig:config", config: latest.current.config, fonts: fontsHref(latest.current.config), at: playingStory ? null : now });
     }, 220);
     return () => clearTimeout(t);
   }, [config]);

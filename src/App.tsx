@@ -9,6 +9,7 @@ import { Editor } from "./editors/index.tsx";
 import { Icon, revealField } from "./fields.tsx";
 import { JourneyRail } from "./JourneyRail.tsx";
 import { FitRunner } from "./FitRunner.tsx";
+import { useClientFonts } from "./editors/Typeface.tsx";
 import { Preview } from "./Preview.tsx";
 import { Ctx, nav, useIssues, useProjectStore, type EditorCtx } from "./store.ts";
 import { AutofillModal, type AutofillTab } from "./Autofill.tsx";
@@ -256,6 +257,7 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
   /* The fit check runs itself (FitRunner). Its results are saved with the campaign, without an undo step. */
   const [fitBusy, setFitBusy] = useState(false);
   const fitConfig = useMemo(() => project && (resolvedConfig(project.config) as Config), [project?.config]);
+  useClientFonts(project?.slug, project?.config);
   const fitDone = useCallback((qa: QaRun) => store.patchQuiet((d) => { d.qa = qa; }, "silent"), [store.patchQuiet]);
 
   const ctx = useMemo<EditorCtx | null>(() => project && ({
@@ -268,6 +270,8 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
   if ((step as string) === "start") return <Ctx.Provider value={ctx}><Start go={(s) => go(slug, s)} /></Ctx.Provider>;
 
   const errs = issues.filter((i) => i.level === "error").length;
+  /* Details is a page of settings, not something to watch on a phone: it gets the preview's room as well */
+  const full = stageOf(step) === "details" || stageOf(step) === "mailer"; // pages that take the preview's room
   const saveLabel = { idle: "", saving: "Saving…", saved: "All changes saved", error: "Save failed: " + store.error }[store.save];
   return (
     <Ctx.Provider value={ctx}>
@@ -283,10 +287,10 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
           <a className="btn" href={previewUrl(slug)} target="_blank" rel="noreferrer">{Icon.ext}Open preview</a>
           <button className="btn primary" onClick={() => select("publish")}>{Icon.ship}Export{errs ? <span className="badge err" style={{ marginLeft: 2 }}>{errs}</span> : null}</button>
         </div>
-        <div className={`work${stageOf(step) === "mailer" ? " wide-editor" : ""}`}>
+        <div className={`work${full ? " full" : ""}`}>
           <JourneyRail />
           <Editor />
-          <Preview />
+          {!full && <Preview />}
         </div>
       </div>
       {af && <AutofillModal tab={af.tab} startUrl={af.url} onClose={() => setAf(null)} />}

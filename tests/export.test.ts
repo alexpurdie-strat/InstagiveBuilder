@@ -2,10 +2,14 @@
    level the browser version sets a story's sound to. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fontFromName, fontSet, readFont } from "../shared/fontfile.ts";
+import { TYPE_KINDS, faceHref, fontsHref, kindFonts, ownFacesCss, ownFonts, samplesHref, typeKind } from "../shared/fonts.ts";
 import { LoudnessMeter, gainToTarget } from "../shared/loudness.ts";
 import { qrSquareSvg } from "../shared/qrsvg.ts";
-import { safeJson } from "../shared/render.ts";
+import { collectAssetPaths } from "../shared/files.ts";
+import { renderPageFrom, safeJson } from "../shared/render.ts";
 import { sanitizeRich, slugify, starsToEm } from "../shared/rich.ts";
+import { blankConfig, normalizeConfig } from "../shared/schema.ts";
 
 test("config JSON can't close its script element or break a line", () => {
   const v = { a: "</script><script>alert(1)</script>", b: "line break s" };
@@ -29,6 +33,84 @@ test("a QR code is drawn as squares on a quiet zone", () => {
   assert.match(svg, /<svg[^>]+viewBox="0 0 11 11"/);
   assert.ok(svg.includes('<path fill="#145A55" d="M4 4h1v1h-1zM5 5h1v1h-1zM6 6h1v1h-1z"/>'), svg);
   assert.ok(!/<script|href=/i.test(svg));
+});
+
+test("typefaces: four kinds, and the font links made from a choice", () => {
+  assert.deepEqual(TYPE_KINDS.map((k) => k.id), ["sans", "serif", "bold", "script"]);
+  const c = blankConfig();
+  assert.equal(typeKind(c.brand.fonts)?.id, "sans", "a new campaign is the sans serif kind");
+  for (const k of TYPE_KINDS) assert.equal(typeKind({ ...c.brand.fonts, ...kindFonts(k) })?.id, k.id);
+  assert.equal(typeKind({ ...c.brand.fonts, ...ownFonts("Lora") }), null);
+  /* a campaign saved before the headline face existed still loads, as the kind it was */
+  const old = normalizeConfig({ brand: { fonts: { body: "Inter", mailerTitle: "Inter", handwriting: "Caveat" } } } as never);
+  assert.deepEqual([old.brand.fonts.head, old.brand.fonts.headWeight, old.brand.fonts.files], ["", 300, []]);
+
+  const families = (cfg: typeof c) => new URL(fontsHref(cfg)).searchParams.getAll("family");
+  Object.assign(c.brand.fonts, kindFonts(TYPE_KINDS[3]));
+  assert.deepEqual(families(c), ["Inter:wght@300;400;700", "Caveat:wght@600;700"], "script: the headline face rides with the scan note's");
+  Object.assign(c.brand.fonts, kindFonts(TYPE_KINDS[2]));
+  assert.ok(families(c).includes("Inter:wght@300;400;700;800"), "bold: one more weight of the same face");
+
+  /* the client's own files: Google isn't asked for that family, and the files travel with the export */
+  Object.assign(c.brand.fonts, ownFonts("Client Sans", [{ path: "assets/fonts/ClientSans-Regular.woff2", weight: "400" }, { path: "assets/fonts/ClientSans-Bold.ttf", weight: "700" }]));
+  assert.deepEqual(families(c), ["Caveat:wght@600"]);
+  c.mailer.enabled = false;
+  assert.equal(fontsHref(c), "", "nothing left to ask Google for");
+  assert.ok(!renderPageFrom({ css: "", js: "" }, c, { assetBase: "", runtimeBase: "runtime/", preview: false }).includes("fonts.googleapis.com"));
+  const css = ownFacesCss(c.brand.fonts, (p) => "/files/x/" + p);
+  assert.match(css, /font-family:"Client Sans";src:url\("\/files\/x\/assets\/fonts\/ClientSans-Bold\.ttf"\) format\("truetype"\);font-weight:700/);
+  assert.ok(collectAssetPaths(c).includes("assets/fonts/ClientSans-Regular.woff2"));
+
+  const samples = new URL(samplesHref([{ name: "Inter", weight: 400 }, { name: "Inter", weight: 800 }, { name: "Caveat", weight: 700 }]));
+  assert.deepEqual(samples.searchParams.getAll("family"), ["Inter:wght@400;800", "Caveat:wght@700"]);
+  assert.equal(samples.searchParams.get("text"), "Ag");
+  assert.equal(new URL(faceHref("DM Sans")).searchParams.get("family"), "DM Sans:wght@300;400;700");
+});
+
+/* a TrueType file with just the tables the reader looks at */
+function tinyFont(family: string, weight: number, italic = false, range?: [number, number]): ArrayBuffer {
+  const os2 = new Uint8Array(78); new DataView(os2.buffer).setUint16(4, weight); new DataView(os2.buffer).setUint16(62, italic ? 1 : 0);
+  const str = new Uint8Array(family.length * 2); [...family].forEach((ch, i) => new DataView(str.buffer).setUint16(i * 2, ch.charCodeAt(0)));
+  const name = new Uint8Array(18 + str.length), nv = new DataView(name.buffer);
+  nv.setUint16(2, 1); nv.setUint16(4, 18); nv.setUint16(6, 3); nv.setUint16(8, 1); nv.setUint16(10, 0x409); nv.setUint16(12, 1); nv.setUint16(14, str.length); nv.setUint16(16, 0);
+  name.set(str, 18);
+  const tables: [string, Uint8Array][] = [["OS/2", os2], ["name", name]];
+  if (range) {
+    const fvar = new Uint8Array(36), fv = new DataView(fvar.buffer);
+    fv.setUint16(0, 1); fv.setUint16(4, 16); fv.setUint16(8, 1); fv.setUint16(10, 20);
+    fv.setUint32(16, 0x77676874); fv.setInt32(20, range[0] * 65536); fv.setInt32(24, 400 * 65536); fv.setInt32(28, range[1] * 65536);
+    tables.push(["fvar", fvar]);
+  }
+  const out = new Uint8Array(12 + tables.length * 16 + tables.reduce((n, [, t]) => n + t.length, 0)), v = new DataView(out.buffer);
+  v.setUint32(0, 0x00010000); v.setUint16(4, tables.length);
+  let at = 12 + tables.length * 16;
+  tables.forEach(([tag, t], i) => {
+    [...tag].forEach((ch, k) => out[12 + i * 16 + k] = ch.charCodeAt(0));
+    v.setUint32(12 + i * 16 + 8, at); v.setUint32(12 + i * 16 + 12, t.length);
+    out.set(t, at); at += t.length;
+  });
+  return out.buffer;
+}
+
+test("font files: family and weight from the file's tables, or from its name when it's packed", () => {
+  assert.deepEqual(readFont("whatever.ttf", tinyFont("Client Sans", 700)), { family: "Client Sans", weight: "700", italic: false });
+  assert.deepEqual(readFont("x.otf", tinyFont("Client Sans", 400, true)), { family: "Client Sans", weight: "400", italic: true });
+  assert.equal(readFont("x.ttf", tinyFont("Client Sans", 400, false, [100, 900])).weight, "100 900");
+  /* a WOFF2 can't be read here: the name says */
+  const packed = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0, 0, 0, 0, 0, 0, 0, 0]).buffer;
+  assert.deepEqual(readFont("ClientSans-SemiBold.woff2", packed), { family: "Client Sans", weight: "600", italic: false });
+  assert.deepEqual(fontFromName("Client_Sans-ExtraLightItalic.woff"), { family: "Client Sans", weight: "200", italic: true });
+  assert.equal(fontFromName("ClientSans[wght].woff2").weight, "100 900");
+  assert.equal(fontFromName("SourceSans3-Regular.woff2").family, "Source Sans 3");
+  assert.equal(readFont("broken.ttf", new Uint8Array([0, 1, 0, 0, 0, 9]).buffer).weight, "400");
+
+  const set = fontSet([
+    { ...readFont("a.ttf", tinyFont("Client Sans", 700)), path: "assets/fonts/a.ttf" },
+    { ...readFont("b.ttf", tinyFont("Client Sans", 400)), path: "assets/fonts/b.ttf" },
+    { ...readFont("c.ttf", tinyFont("Client Sans", 400, true)), path: "assets/fonts/c.ttf" },
+  ]);
+  assert.deepEqual(set, { family: "Client Sans", files: [{ path: "assets/fonts/b.ttf", weight: "400" }, { path: "assets/fonts/a.ttf", weight: "700" }] });
+  assert.equal(fontSet([]), null);
 });
 
 /* seconds of a sine tone at a level, in one channel */

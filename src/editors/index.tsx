@@ -15,6 +15,7 @@ import { ChecksEditor, ExportEditor } from "./Publish.tsx";
 import { QrEditor } from "./Qr.tsx";
 import { StoryEditor } from "./Story.tsx";
 import { StoryTabs } from "./StoryTabs.tsx";
+import { TypefaceEditor } from "./Typeface.tsx";
 
 export function Head({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return <div className="ed-head"><h2>{title}</h2>{children && <p>{children}</p>}</div>;
@@ -61,7 +62,8 @@ export function Editor() {
     nav.quiet = null;
     if (stage === "stories") { if (!sameStage) el.scrollTop = 0; return; }
     const part = el.querySelector<HTMLElement>(`[data-part="${step}"]`);
-    el.scrollTop = part ? part.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 0;
+    /* on the Details page a part is a window with space around it: leave some of that above it */
+    el.scrollTop = part ? Math.max(0, part.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - (stage === "details" ? 16 : 0)) : 0;
   }, [step, stage]);
 
   let body: ReactNode;
@@ -78,7 +80,12 @@ export function Editor() {
     <Part id="qr"><QrEditor /></Part>
     <Part id="publish" anchor={false}><ExportEditor /></Part>
   </>;
-  else body = <><Part id="brand"><BrandEditor /></Part><Part id="campaign"><CampaignEditor /></Part></>;
+  /* Details has the page to itself: the brand and the campaign side by side, the typeface samples below */
+  else body = <div className="details-page">
+    <Part id="brand"><BrandEditor /></Part>
+    <Part id="campaign"><CampaignEditor /></Part>
+    <Part id="brand" anchor={false}><TypefaceEditor /></Part>
+  </div>;
   return <aside ref={box} className={`editor stage-${stage}`} aria-label={`${STAGES.find((x) => x.id === stage)!.title} settings`}>{body}</aside>;
 }
 

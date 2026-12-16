@@ -94,7 +94,9 @@ export interface Config {
     logoColor: string | null; logoWhite: string | null; mark: string | null;
     colors: Colors;
     derive: { emphasis: boolean; link: boolean; tint: boolean };
-    fonts: { body: string; mailerTitle: string; handwriting: string };
+    /* body is the face of every word. head, when set, is the face of the big headlines only, at headWeight.
+       files are the client's own font files for the body face, when it isn't a Google Fonts family. */
+    fonts: { body: string; head: string; headWeight: number; mailerTitle: string; handwriting: string; files: FontFile[] };
   };
   campaign: {
     name: string; headline: RichText; body: string; appealCode: string; appealTooltip: string;
@@ -137,6 +139,9 @@ export interface Config {
     selfHostFonts: boolean;
   };
 }
+
+/* One uploaded font file: where it is in the project, and the weight it covers ("400", or "100 900" for a variable font) */
+export interface FontFile { path: string; weight: string }
 
 export interface AssetInfo {
   path: string; kind: "image" | "video" | "pdf" | "svg" | "other";
@@ -214,7 +219,7 @@ export function blankConfig(orgName = "Your Organization"): Config {
         ink: "#1F2328", body: "#404040", gray: "#63666A", line: "#D8D8D8", desk: "#E3E5E8",
       },
       derive: { emphasis: true, link: true, tint: true },
-      fonts: { body: "Inter", mailerTitle: "Inter", handwriting: "Caveat" },
+      fonts: { body: "Inter", head: "", headWeight: 300, mailerTitle: "Inter", handwriting: "Caveat", files: [] },
     },
     campaign: {
       name: "[Campaign name]",

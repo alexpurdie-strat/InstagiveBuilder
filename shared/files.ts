@@ -42,6 +42,8 @@ export const MIME: Record<string, string> = {
   md: "text/markdown; charset=utf-8",
   woff: "font/woff",
   woff2: "font/woff2",
+  ttf: "font/ttf",
+  otf: "font/otf",
 };
 export const mimeOf = (file: string) => MIME[extOf(file).slice(1).toLowerCase()] || "application/octet-stream";
 

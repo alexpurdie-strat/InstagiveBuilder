@@ -150,6 +150,7 @@ async function runExport(slug: string, bodyConfig: Partial<Config> | undefined, 
 /* Download the Google Fonts CSS and its woff2 files; returns CSS that points at fonts/<file>. */
 async function selfHostFonts(config: Config, dir: string, ctx: JobCtx): Promise<{ css: string; files: number }> {
   const href = fontsHref(config);
+  if (!href) return { css: "", files: 0 }; // every face is one of the campaign's own files
   ctx.log(`GET ${href}`);
   const res = await fetch(href, { headers: { "User-Agent": CHROME_UA }, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`Google Fonts answered ${res.status}`);

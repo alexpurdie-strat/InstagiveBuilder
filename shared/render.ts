@@ -24,9 +24,10 @@ export function renderPageFrom(runtime: { css: string; js: string }, config: Con
   cfg.mailer = { ...cfg.mailer, pieces: cfg.mailer.pieces.map(({ text: _t, ...p }) => p) };
   cfg.storySets = cfg.storySets.map((set) => ({ ...set, stories: set.stories.map(({ transcript: _t, ...s }) => s) }));
   const title = `${config.org.shortName || config.org.name} Stories`;
+  const href = fontsHref(config);
   const fonts = opts.fontsCss
     ? `<style>${opts.fontsCss}</style>`
-    : `<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="${escapeHtml(fontsHref(config))}">`;
+    : href ? `<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="${escapeHtml(href)}">` : "";
   const boot = { config: cfg, assetBase: opts.assetBase, runtimeBase: opts.runtimeBase, preview: opts.preview };
   return `<!doctype html>
 <html lang="${escapeHtml(config.lang || "en")}">

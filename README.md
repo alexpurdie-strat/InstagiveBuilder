@@ -63,7 +63,21 @@ A green check marks each answer the files gave; hover it to see the source. Unde
 
 A compact mark supplied as a PNG, JPG or WebP on a white background has the white cleared, so it sits cleanly on the story header. The cleared copy is saved beside the original as `<name>-clear.png` and used in its place; the original file is kept. Only white that reaches the edge is cleared, so white inside the mark stays. SVG files are left as drawn.
 
-There is no typeface choice: every campaign uses Inter, with Caveat for the handwritten scan note. A campaign made earlier keeps the fonts already in its config.
+The typeface is one choice, made on the Details page from five tiles, each showing "Ag" in its own face:
+
+| Tile | Headlines | Everything else |
+| --- | --- | --- |
+| Sans serif | Inter, light | Inter |
+| Serif | Source Serif 4, light | Source Serif 4 |
+| Bold | Inter ExtraBold | Inter |
+| Script | Caveat, bold | Inter |
+| Add | The client's own face | The client's own face |
+
+Bold and Script change the large headlines only (the gift page, the thank-you, the checkout sheet and the desktop side headline) and the mailer's title, so forms and buttons stay easy to read. Next to the tiles, the campaign's headline, body and Give button are shown as chosen. The handwritten scan note stays in Caveat.
+
+Add takes either a Google Fonts family name or the client's font files. A name is checked against Google Fonts and saved in Google's spelling; a name it doesn't carry is refused with a note. Font files (TTF, OTF, WOFF, WOFF2; pick every weight at once) are saved in the campaign's `assets/fonts/` and go out with the export, so the page doesn't ask Google for that face. The family and each weight are read from a TTF or OTF file itself, and from the file name for WOFF and WOFF2 (`Client-Bold.woff2` is weight 700). Use only fonts the client is licensed to put on a website.
+
+In `config.json` this is `brand.fonts`: `body`, `head` and `headWeight` (the headline face and weight; an empty `head` means the body face), `mailerTitle`, `handwriting`, and `files` (each uploaded file's path and weight). A campaign made earlier keeps its face, shown as a tile of its own, until someone picks another.
 
 ### Saved clients
 
@@ -71,19 +85,29 @@ On the Details page, "Save this client" keeps the client's name, brand, gift for
 
 ## The five steps
 
-The rail has five steps, in the order a campaign is put together. Each is one page; the preview follows the part of the page you're working in.
+The rail has five steps, in the order a campaign is put together. Each is one page, and each group of settings on it is a card with its own title bar. The preview follows the part of the page you're working in. Two steps take the preview's room as well: Details is a page of settings, with the client's brand and the campaign side by side and the typeface tiles below, and Mailer is a canvas (see below).
 
 | Step | What's on the page |
 | --- | --- |
-| Details | The client's brand (name, logos, colors), then the campaign copy. |
-| Mailer | The printed pieces on the desk: title, each piece's name and alt text, the QR hotspot. |
+| Details | The client's brand (name, logos, colors), the campaign copy, and the typeface. |
+| Mailer | The mailer as donors see it, to arrange by hand: the title, the pieces on the desk, the scan note and the open button. |
 | Stories | The stories as a row of circles across the top: pick one, drag to reorder, add one. Below, that story's video, title, credit and captions. The title is one line, with *asterisks* around the words to show in the client's color. |
 | Giving | The Give button, the gift page (amounts first), checkout and the thank-you. |
 | Export | The checklist, the QR code, then the export itself. |
 
-Each page opens on the few things that change from campaign to campaign. Everything else (the other logos and colors, piece sizes and positions, giving options, dedication, sheet copy, interface text, build switches) is under "More options", closed, with working defaults. A closed "More options" row shows a count when something inside still needs attention, and opens by itself when something inside is broken.
+Each page opens on the few things that change from campaign to campaign. Everything else (the other logos and colors, a piece's exact numbers, giving options, dedication, sheet copy, interface text, build switches) is under "More options", closed, with working defaults. A closed "More options" row shows a count when something inside still needs attention, and opens by itself when something inside is broken.
 
 A story's two labels follow its title: the line next to the mark in the story header is the title (cut at a word if it's long), and the label under the story circle is the title's colored words when they're short, otherwise "Story 1", "Story 2". Write your own under the story's "More options" only to say it differently; clear the field to follow the title again.
+
+### The mailer canvas
+
+The Mailer step draws the mailer the way the donor's page does and everything on it is selected by clicking it. The settings for whatever is selected open in a box that floats over the foot of the canvas. The box takes no room of its own, so the desk stays one size whatever is selected. When it would sit on the thing selected (the scan note, the open button, a piece low on the desk) it floats over the head of the canvas instead, and it fades while a piece is being dragged.
+
+- **A piece**: drag it to place it (it snaps to a tenth of an inch; hold Alt to place it freely), drag a corner to size it (it keeps its shape and its center), drag the round handle above it to tilt it. Arrow keys move the selected piece a tenth of an inch, or an inch with Shift. The box holds its name, alt text and QR hotspot, with arrows for its place in the reading order, Replace art and Delete. "More options" opens the exact numbers beside the box: size, position, layer, tilt, phone tilt, zoom width and the lay-down group.
+- **The title, the scan note and the open button**: click one to edit its words in the box. The scan note's color is there too.
+- **Desk**, in the toolbar: the desk's size, the piece scale, the inch grid (a builder aid) and the logo splash.
+
+The numbered badge on each piece is its place in the reading order. A piece's size is what donors read under it when they open it, so size it to the printed piece. Tilting a piece on the canvas also sets its tilt on phones, at two fifths of the angle; set the phone tilt by hand under "More options" to change that. Click the empty desk or press Escape to select nothing. "Show the mailer", in the toolbar, turns the whole view off, and the page then opens on the stories.
 
 ### Click to edit
 
