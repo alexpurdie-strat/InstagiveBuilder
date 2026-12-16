@@ -12,7 +12,9 @@ import {
   EXPORTS_DIR, HttpError, PROJECTS_DIR, createFromRequest, deleteProject, isSlug, listProjects, projectDir, readProject,
   updateProject, copyFilesFrom } from "./projects.ts";
 import { burnQr, getJob, handleUpload, hasBinary, makePoster, makeQr, startPdfJob, startVideoJob } from "./pipeline.ts";
-import { scanSite } from "./autofill.ts";
+import { logoInfo, scanSite } from "./autofill.ts";
+import { pdfBrand } from "./pdfbrand.ts";
+import { clientDir, deleteClient, listClients, saveClient, useClient } from "./clients.ts";
 import { hasWhisper, startTranscribeJob, whisperModel } from "./transcribe.ts";
 import { startExportJob } from "./export.ts";
 import { escapeHtml } from "../shared/rich.ts";
@@ -95,7 +97,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   const parts = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map((p) => {
     try { return decodeURIComponent(p); } catch { throw new HttpError(400, "Malformed URL."); }
   });
-  const route = `${method} ${parts.map((p, i) => (i === 1 && (parts[0] === "projects" || parts[0] === "jobs") ? ":id" : p)).join("/")}`;
+  const route = `${method} ${parts.map((p, i) => (i === 1 && (parts[0] === "projects" || parts[0] === "jobs" || parts[0] === "clients") ? ":id" : p)).join("/")}`;
   const slug = parts[0] === "projects" ? parts[1] : undefined;
   if (slug !== undefined && !isSlug(slug)) throw new HttpError(404, `No project “${slug}”.`);
 
@@ -126,6 +128,22 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
     case "POST projects/:id/pdf":
       await readProject(slug!);
       return sendJson(res, 200, { job: startPdfJob(slug!, await readJsonBody(req)) });
+    case "GET clients":
+      return sendJson(res, 200, { clients: await listClients() });
+    case "POST clients":
+      return sendJson(res, 200, await saveClient(await readJsonBody(req)));
+    case "DELETE clients/:id":
+      await deleteClient(parts[1]);
+      return sendJson(res, 200, { ok: true });
+    case "POST projects/:id/use-client":
+      await readProject(slug!);
+      return sendJson(res, 200, await useClient(slug!, await readJsonBody(req)));
+    case "POST projects/:id/logo-info":
+      await readProject(slug!);
+      return sendJson(res, 200, await logoInfo(slug!, await readJsonBody(req)));
+    case "POST projects/:id/pdf-brand":
+      await readProject(slug!);
+      return sendJson(res, 200, await pdfBrand(slug!, await readJsonBody(req)));
     case "POST projects/:id/qr":
       return sendJson(res, 200, await makeQr(slug!, await readJsonBody(req)));
     case "POST projects/:id/burn-qr":
@@ -196,7 +214,7 @@ export function instagiveMiddleware(): Connect.NextHandleFunction {
     const p = raw.split("?")[0];
     const handled =
       p.startsWith("/api/") || p === "/api" ||
-      p.startsWith("/files/") || p.startsWith("/exports/") || p === "/exports" ||
+      p.startsWith("/files/") || p.startsWith("/client-files/") || p.startsWith("/exports/") || p === "/exports" ||
       p.startsWith("/runtime/") || p === "/preview" || p.startsWith("/preview/");
     if (!handled) return next();
 
@@ -212,6 +230,14 @@ export function instagiveMiddleware(): Connect.NextHandleFunction {
         const [, , slug, ...rest] = pathname.split("/");
         if (!isSlug(slug) || !rest.length) return notFound(res);
         const abs = safeJoin(projectDir(slug), rest.join("/"));
+        if (!abs) return notFound(res);
+        return sendFile(req, res, abs);
+      }
+
+      if (pathname.startsWith("/client-files/")) { // a saved client's logo, for the first page
+        const [, , slug, ...rest] = pathname.split("/");
+        if (!isSlug(slug) || !rest.length) return notFound(res);
+        const abs = safeJoin(clientDir(slug), rest.join("/"));
         if (!abs) return notFound(res);
         return sendFile(req, res, abs);
       }

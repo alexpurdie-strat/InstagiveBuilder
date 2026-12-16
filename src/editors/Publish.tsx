@@ -1,25 +1,67 @@
-/* Check and ship: the validation list, build switches, interface strings, and the export. */
+/* The Export page's two ends: the checklist with the fit check, and the export with its build settings.
+   The QR code sits between them (Qr.tsx). */
 import { useState } from "react";
 import type { ExportInfo, Job } from "../../shared/api.ts";
 import { DEFAULT_STRINGS, today, type Strings } from "../../shared/schema.ts";
-import { countBy } from "../../shared/validate.ts";
+import { countBy, plainMsg, stepName, type Issue } from "../../shared/validate.ts";
 import { api, waitJob } from "../api.ts";
-import { Icon, JobView, Section, Text, Toggle } from "../fields.tsx";
+import { Icon, JobView, More, Section, Text, Toggle } from "../fields.tsx";
 import { useEd } from "../store.ts";
 import { Head } from "./index.tsx";
 
-const STEP_NAMES: Record<string, string> = {
-  brand: "Client brand", campaign: "Campaign", mailer: "Mailer", qr: "QR code", cta: "Give button",
-  donate: "Gift page", checkout: "Checkout", thanks: "Thank-you", publish: "Publish",
-};
-const stepName = (s: string) => STEP_NAMES[s] || (s.startsWith("story:") ? `Story ${Number(s.split(":")[2]) + 1}` : s);
 
-export function PublishEditor() {
-  const { project, slug, issues, select, patchQuiet, toast, update } = useEd();
+/* What the page still needs, and whether it fits every size */
+export function ChecksEditor() {
+  const { project, issues, select } = useEd();
+  const n = countBy(issues) as Record<string, number>;
+  const errors = issues.filter((i) => i.level === "error");
+  /* Needed before it ships (to fix, then to do), and notes that are fine to leave */
+  const todo = [...errors, ...issues.filter((i) => i.level === "warn")];
+  const optional = issues.filter((i) => i.level === "info");
+  const todoCount = todo.length - errors.length;
+  const row = (i: Issue, k: number) => (
+    <div key={k} className={`issue ${i.level}`}>{i.level === "info" ? Icon.info : Icon.warn}
+      <span><b>{stepName(i.step)}</b> · {plainMsg(i)}</span>
+      {i.step !== "publish" && <button onClick={() => select(i.step)}>Go</button>}
+    </div>
+  );
+  return <>
+    <Head title="Checklist">What the page still needs before it goes out.</Head>
+    <div className="ed-body">
+      <Section title="To do" right={<div className="chips">
+        <span className={`chip ${n.error ? "err" : "ok"}`}>{n.error || 0} to fix</span>
+        <span className={`chip ${todoCount ? "warn" : "ok"}`}>{todoCount} to do</span>
+      </div>}>
+        {todo.length ? <div className="issues">{todo.map(row)}</div> : <div className="issue info">{Icon.check}<span>Everything needed is done.</span></div>}
+        {optional.length > 0 && (
+          <More id="publish-optional" label="Optional" note={`${optional.length} ${optional.length === 1 ? "note" : "notes"} that won’t hold up the export`}>
+            <div className="issues">{optional.map(row)}</div>
+          </More>
+        )}
+      </Section>
+
+      <Section title="Fit check" lede="Renders the page at the 13 sizes we check every campaign at and measures clipping and overflow. Run it from Fit check in the preview.">
+        {project.qa ? <>
+          <div className="chips">
+            <span className="chip">Last run {new Date(project.qa.at).toLocaleString()}</span>
+            {(() => { const e = project.qa.results.reduce((a, r) => a + r.issues.length, 0); return <span className={`chip ${e ? "warn" : "ok"}`}>{e ? `${e} findings` : "All sizes fit"}</span>; })()}
+          </div>
+          {project.qa.results.filter((r) => r.issues.length).map((r) => (
+            <div key={`${r.w}x${r.h}`} className="issue warn">{Icon.warn}<span><b>{r.w}×{r.h}</b> ({r.layout}) · {r.issues.map((i) => i.msg).join(" ")}</span></div>
+          ))}
+        </> : <p className="muted" style={{ margin: 0 }}>Not run yet.</p>}
+      </Section>
+
+    </div>
+  </>;
+}
+
+/* The static folder and its zip, and the build settings most campaigns leave alone */
+export function ExportEditor() {
+  const { project, slug, issues, patchQuiet, toast, update } = useEd();
   const c = project.config;
   const [job, setJob] = useState<Job | null>(null);
   const [showStrings, setShowStrings] = useState(false);
-  const n = countBy(issues) as Record<string, number>;
   const errors = issues.filter((i) => i.level === "error");
   const exp = project.lastExport;
 
@@ -35,36 +77,30 @@ export function PublishEditor() {
   const zipName = exp ? exp.zip.split("/").pop() : "";
 
   return <>
-    <Head title="Check and export">A static folder that runs from any host, plus a zip of it.</Head>
+    <Head title="Export">A static folder that runs from any host, plus a zip of it.</Head>
     <div className="ed-body">
-      <Section title="Checklist" right={<div className="chips">
-        <span className={`chip ${n.error ? "err" : "ok"}`}>{n.error || 0} to fix</span>
-        <span className={`chip ${n.warn ? "warn" : ""}`}>{n.warn || 0} to check</span>
-      </div>}>
-        {issues.length ? <div className="issues">
-          {issues.map((i, k) => (
-            <div key={k} className={`issue ${i.level}`}>{i.level === "info" ? Icon.info : Icon.warn}
-              <span><b>{stepName(i.step)}</b> · {i.msg}</span>
-              {i.step !== "publish" && <button onClick={() => select(i.step)}>Go</button>}
-            </div>
-          ))}
-        </div> : <div className="issue info">{Icon.check}<span>Everything checks out.</span></div>}
-      </Section>
-
-      <Section title="Fit check" lede="Renders the page at the 13 sizes we check every campaign at and measures clipping and overflow. Run it from Fit check in the preview.">
-        {project.qa ? <>
-          <div className="chips">
-            <span className="chip">Last run {new Date(project.qa.at).toLocaleString()}</span>
-            {(() => { const e = project.qa.results.reduce((a, r) => a + r.issues.length, 0); return <span className={`chip ${e ? "warn" : "ok"}`}>{e ? `${e} findings` : "All sizes fit"}</span>; })()}
+      <Section title="Folder and zip" right={<button className="btn sm accent" disabled={!!job && job.status === "running"} onClick={run}>{Icon.ship}{exp ? "Export again" : "Export"}</button>}>
+        {errors.length > 0 && <div className="issue warn">{Icon.warn}<span>{errors.length} errors are still open. The export runs, but fix them before it ships.</span></div>}
+        <JobView job={job} />
+        {exp && <div className="stack" style={{ gap: 8 }}>
+          <dl className="facts">
+            <dt>Exported</dt><dd>{new Date(exp.at).toLocaleString()}</dd>
+            <dt>Version</dt><dd>{exp.version}</dd>
+            <dt>Files</dt><dd>{exp.files} · {(exp.bytes / 1048576).toFixed(1)} MB</dd>
+            <dt>Folder</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{exp.dir}</dd>
+          </dl>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+            <a className="btn sm" href={exp.url} target="_blank" rel="noreferrer">{Icon.ext}Open the export</a>
+            <a className="btn sm" href={`/exports/${encodeURIComponent(slug)}/${zipName}`} download>Download zip</a>
+            <button className="btn sm" onClick={() => api.reveal(exp.dir).catch((e) => toast(e.message))}>{Icon.folder}Show in Finder</button>
           </div>
-          {project.qa.results.filter((r) => r.issues.length).map((r) => (
-            <div key={`${r.w}x${r.h}`} className="issue warn">{Icon.warn}<span><b>{r.w}×{r.h}</b> ({r.layout}) · {r.issues.map((i) => i.msg).join(" ")}</span></div>
-          ))}
-        </> : <p className="muted" style={{ margin: 0 }}>Not run yet.</p>}
+          <small className="muted">Upload the folder’s contents to the published URL (GitHub Pages works as is). The README inside lists the checks.</small>
+        </div>}
       </Section>
 
+      <More block id="publish-more" note="Asset version, language, review and tracking switches, fonts, interface text"
+        paths={["build.assetVersion", "lang", "build.persistWatched", "build.analytics", "build.selfHostFonts", "strings"]}>
       <Section title="Build">
-        <Text path="build.baseUrl" label="Published URL" mono hint="The QR code encodes this." />
         <div className="grid2">
           <div className="stack">
             <Text path="build.assetVersion" label="Asset version" mono hint="Appended to every file URL so updates beat caches." />
@@ -86,25 +122,7 @@ export function PublishEditor() {
           ))}
         </div>}
       </Section>
-
-      <Section title="Export" right={<button className="btn sm accent" disabled={!!job && job.status === "running"} onClick={run}>{Icon.ship}{exp ? "Export again" : "Export"}</button>}>
-        {errors.length > 0 && <div className="issue warn">{Icon.warn}<span>{errors.length} errors are still open. The export runs, but fix them before it ships.</span></div>}
-        <JobView job={job} />
-        {exp && <div className="stack" style={{ gap: 8 }}>
-          <dl className="facts">
-            <dt>Exported</dt><dd>{new Date(exp.at).toLocaleString()}</dd>
-            <dt>Version</dt><dd>{exp.version}</dd>
-            <dt>Files</dt><dd>{exp.files} · {(exp.bytes / 1048576).toFixed(1)} MB</dd>
-            <dt>Folder</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{exp.dir}</dd>
-          </dl>
-          <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-            <a className="btn sm" href={exp.url} target="_blank" rel="noreferrer">{Icon.ext}Open the export</a>
-            <a className="btn sm" href={`/exports/${encodeURIComponent(slug)}/${zipName}`} download>Download zip</a>
-            <button className="btn sm" onClick={() => api.reveal(exp.dir).catch((e) => toast(e.message))}>{Icon.folder}Show in Finder</button>
-          </div>
-          <small className="muted">Upload the folder’s contents to the published URL (GitHub Pages works as is). The README inside lists the checks.</small>
-        </div>}
-      </Section>
+      </More>
     </div>
   </>;
 }

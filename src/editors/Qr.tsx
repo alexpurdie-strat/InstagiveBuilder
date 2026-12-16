@@ -2,7 +2,7 @@
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import { api, fileUrl } from "../api.ts";
-import { ColorField, Field, Icon, Issues, Section, Select, Text } from "../fields.tsx";
+import { ColorField, Field, Icon, Issues, Section, Select, Text, More } from "../fields.tsx";
 import { useEd } from "../store.ts";
 import { Head } from "./index.tsx";
 
@@ -70,23 +70,16 @@ export function QrEditor() {
     <Head title="QR code">Printed on the mailer. It opens the published stories.</Head>
     <div className="ed-body">
       <Section title="Destination">
-        <Text path="build.baseUrl" label="Published URL" mono hint="Where the export will live. Shorter URLs give a smaller, easier-to-scan code." />
+        <Text path="build.baseUrl" label="Published URL" mono hint="Where the export will live. The code is made from it. Shorter URLs give a smaller, easier-to-scan code." />
         {est && <div className="chips">
           <span className={`chip ${est.version <= 3 ? "ok" : "warn"}`}>Version {est.version} · {est.modules}×{est.modules} modules</span>
           <span className="chip">{c.build.baseUrl.length} characters</span>
         </div>}
         <Issues path="build.baseUrl" />
       </Section>
-      <Section title="Look">
-        <div className="grid2">
-          <ColorField path="qr.ink" label="Ink" hint="Dark on white. Keep contrast high." />
-          <Select path="qr.level" label="Error correction" options={[
-            { value: "L", label: "L · smallest (print)" }, { value: "M", label: "M · 15%" }, { value: "Q", label: "Q · 25%" }, { value: "H", label: "H · 30%" },
-          ]} hint="L keeps the code small on clean print." />
-        </div>
-      </Section>
       <Section title="Code" right={<button className={`btn sm ${stale || !c.qr.file ? "accent" : ""}`} disabled={busy || !/^https?:\/\//.test(c.build.baseUrl)} onClick={generate}>{Icon.refresh}{c.qr.file ? "Regenerate" : "Generate"}</button>}>
         <Issues path="qr.url" /><Issues path="qr.file" /><Issues path="qr.version" />
+        {!files && <p className="muted" style={{ margin: 0 }}>The code is made for you as soon as the published URL above is the campaign’s real address, and again whenever that address changes.</p>}
         {files && (
           <div className="row" style={{ alignItems: "flex-start", gap: 16 }}>
             <img src={fileUrl(slug, files.svg)} alt="Generated QR code" style={{ width: 132, height: 132, boxShadow: "0 0 0 1px var(--line)", borderRadius: 4, background: "var(--warmth)" }} />
@@ -125,6 +118,16 @@ export function QrEditor() {
           ) : <Field hint={<>No piece has a QR hotspot yet. Mark one in <button className="btn sm" onClick={() => select("mailer")}>Printed mailer</button>.</>}>{null}</Field>}
         </Section>
       )}
+      <More block id="qr-look" note="Ink color, error correction" paths={["qr.ink", "qr.level"]}>
+      <Section title="Look">
+        <div className="grid2">
+          <ColorField path="qr.ink" label="Ink" hint="Dark on white. Keep contrast high." />
+          <Select path="qr.level" label="Error correction" options={[
+            { value: "L", label: "L · smallest (print)" }, { value: "M", label: "M · 15%" }, { value: "Q", label: "Q · 25%" }, { value: "H", label: "H · 30%" },
+          ]} hint="L keeps the code small on clean print." />
+        </div>
+      </Section>
+      </More>
     </div>
   </>;
 }

@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { EnvInfo, ProjectSummary } from "../shared/api.ts";
-import type { StepId } from "../shared/schema.ts";
-import { api, fileUrl } from "./api.ts";
+import type { ClientSummary, EnvInfo, ProjectSummary } from "../shared/api.ts";
+import { stageOf, type StepId } from "../shared/schema.ts";
+import { isPublishedUrl, stepForPath } from "../shared/validate.ts";
+import { api, clientFileUrl, fileUrl } from "./api.ts";
 import rkdMark from "./brand/rkd-mark.svg";
 import { Editor } from "./editors/index.tsx";
-import { Icon } from "./fields.tsx";
+import { Icon, revealField } from "./fields.tsx";
 import { JourneyRail } from "./JourneyRail.tsx";
 import { Preview } from "./Preview.tsx";
-import { Ctx, useIssues, useProjectStore, type EditorCtx } from "./store.ts";
+import { Ctx, nav, useIssues, useProjectStore, type EditorCtx } from "./store.ts";
 import { AutofillModal, type AutofillTab } from "./Autofill.tsx";
 import { DitherFog } from "./DitherFog.tsx";
 import { version } from "../package.json";
-import { ACCEPT, Start, StartBlank, fileKind, fileSize, filesSummary, isPdfFile, isUsableFile, pendingFiles, pendingSite, provisionalName } from "./Start.tsx";
+import { ACCEPT, Start, StartBlank, fileKind, fileSize, filesSummary, isPdfFile, isUsableFile, pendingClient, pendingFiles, pendingSite, provisionalName } from "./Start.tsx";
 
 /* Hash routes: #/ (projects), #/new (a campaign's details, no files yet), #/p/<slug>/start (the details, read
    from its files) and #/p/<slug>/<step> */
@@ -29,7 +30,16 @@ function useHashRoute() {
   }, []);
   return r;
 }
-const go = (slug: string | null, step?: StepId) => { location.hash = slug ? `/p/${encodeURIComponent(slug)}/${step || "brand"}` : "/"; };
+/* `quiet` moves the address (and so the preview) without a new Back step: the editor uses it when someone starts
+   working in another part of the page they're already on. */
+const go = (slug: string | null, step?: StepId, quiet = false) => {
+  const hash = slug ? `/p/${encodeURIComponent(slug)}/${step || "brand"}` : "/";
+  if (quiet && slug && step) {
+    nav.quiet = step;
+    history.replaceState(null, "", "#" + hash);
+    dispatchEvent(new HashChangeEvent("hashchange"));
+  } else location.hash = hash;
+};
 
 export function App() {
   const { slug, step, fresh } = useHashRoute();
@@ -57,15 +67,23 @@ function Home({ env, toast }: { env: EnvInfo | null; toast: (m: string) => void 
   const [list, setList] = useState<ProjectSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
+  const [clients, setClients] = useState<ClientSummary[]>([]);
   const load = () => api.list().then((r) => setList(r.projects)).catch((e) => { setList([]); toast(e.message); });
-  useEffect(() => { load(); }, []);
+  const loadClients = () => api.clients().then((r) => setClients(r.clients)).catch(() => {});
+  useEffect(() => { load(); loadClients(); }, []);
+  /* A saved client starts a campaign with its brand in place; the files come on the next page */
+  const startFor = (c: ClientSummary) => { pendingClient.slug = c.slug; location.hash = "/new"; };
+  const removeClient = async (c: ClientSummary) => {
+    if (!confirm(`Remove the saved client “${c.name}”? Campaigns already made keep their brand. It moves to clients/.trash, so you can restore it from there.`)) return;
+    await api.removeClient(c.slug).catch((e) => toast(e.message)); loadClients();
+  };
   /* Files collect here first, over as many drops and picks as it takes. Nothing is uploaded or read until Continue. */
   const [files, setFiles] = useState<File[]>([]);
   const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
   const add = (more: File[]) => {
     if (busy || !more.length) return;
     const ok = more.filter(isUsableFile), skipped = more.length - ok.length;
-    if (skipped) toast(`${ok.length ? `${skipped} ${skipped === 1 ? "file was" : "files were"} left out. ` : ""}Instagive takes a print PDF, videos (MP4, MOV, M4V, WebM) and transcripts (SRT, VTT or text).`);
+    if (skipped) toast(`${ok.length ? `${skipped} ${skipped === 1 ? "file was" : "files were"} left out. ` : ""}Instagive takes a print PDF, logos (PNG, SVG or JPG), videos (MP4, MOV, M4V, WebM) and transcripts (SRT, VTT or text).`);
     setFiles((cur) => {
       const seen = new Set(cur.map(fileKey));
       return [...cur, ...ok.filter((f) => !seen.has(fileKey(f)) && seen.add(fileKey(f)))];
@@ -81,7 +99,7 @@ function Home({ env, toast }: { env: EnvInfo | null; toast: (m: string) => void 
       location.hash = `/p/${encodeURIComponent(p.slug)}/start`;
     } catch (e: any) { toast(e.message); setBusy(false); }
   };
-  const ORDER = ["Print PDF", "Video", "Transcript"];
+  const ORDER = ["Print PDF", "Logo", "Video", "Transcript"];
   const shown = [...files].sort((a, b) => ORDER.indexOf(fileKind(a)) - ORDER.indexOf(fileKind(b)));
   const remove = async (p: ProjectSummary) => {
     if (!confirm(`Delete “${p.name}”? It moves to projects/.trash, so you can restore it from there.`)) return;
@@ -100,7 +118,7 @@ function Home({ env, toast }: { env: EnvInfo | null; toast: (m: string) => void 
           <label className={`upload${drag ? " on" : ""}`}>
             {Icon.upload}
             <b>Drop the print PDF and story videos</b>
-            <span className="muted">Add them all at once or a few at a time. Transcripts help too: SRT, VTT or text files named like their videos.</span>
+            <span className="muted">Add them all at once or a few at a time. The client’s logo files help too, and so do transcripts: SRT, VTT or text files named like their videos.</span>
             <span className="btn primary lg">Choose files</span>
             <input type="file" multiple accept={ACCEPT} aria-label="Choose the print PDF and story videos" onChange={(e) => { add([...(e.target.files || [])]); e.target.value = ""; }} />
           </label>
@@ -151,6 +169,21 @@ function Home({ env, toast }: { env: EnvInfo | null; toast: (m: string) => void 
             ))}
           </div>
         </section>}
+        {clients.length > 0 && <section className="recent clients">
+          <h2 className="eyebrow"><span>Saved clients</span></h2>
+          <ul className="clientlist">
+            {clients.map((c) => (
+              <li key={c.slug}>
+                <button className="client" onClick={() => startFor(c)} title={`Start a campaign for ${c.name}`}>
+                  {c.logo ? <img src={clientFileUrl(c.slug, c.logo)} alt="" /> : <span className="sw" style={{ background: c.primary }} aria-hidden="true" />}
+                  <b>{c.name}</b>
+                  <small>New campaign<span className="arr" aria-hidden="true">→</span></small>
+                </button>
+                <button className="btn sm icon ghost" aria-label={`Remove the saved client ${c.name}`} onClick={() => removeClient(c)}>{Icon.trash}</button>
+              </li>
+            ))}
+          </ul>
+        </section>}
       </main>
     </div>
   );
@@ -168,7 +201,9 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
   const autofill = useCallback((tab: AutofillTab = "website", url?: string) => setAf({ tab, url }), []);
   const { project, undo, redo } = store;
   const issues = useIssues(project);
-  const select = useCallback((s: StepId) => go(slug, s), [slug]);
+  const select = useCallback((s: StepId, quiet?: boolean) => go(slug, s, quiet), [slug]);
+  /* A click in the preview: the editor turns to that field's page, quietly, and the field is pointed out */
+  const reveal = useCallback((path: string) => { const s = stepForPath(path); go(slug, s, true); revealField(path, s); }, [slug]);
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -182,9 +217,24 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
     return () => removeEventListener("keydown", on);
   }, [undo, redo]);
 
+  /* The QR code makes itself: once the published URL is a real address, and again whenever that changes.
+     If it fails, the QR step still has its Generate button. */
+  const pub = project?.config.build.baseUrl ?? "", qr = project?.config.qr;
+  const qrDue = !!project && isPublishedUrl(pub) && !(qr?.file && qr.url === pub);
+  useEffect(() => {
+    if (!qrDue || !qr) return;
+    const t = setTimeout(() => {
+      api.qr(slug, { url: pub, ink: qr.ink, level: qr.level }).then((r) => store.patchQuiet((d) => {
+        if (d.config.build.baseUrl !== r.url) return; // the address changed again while this was being made
+        d.config.qr.file = r.file; d.config.qr.version = r.version; d.config.qr.url = r.url;
+      }, true)).catch(() => {});
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [slug, pub, qrDue, qr?.ink, qr?.level]);
+
   const ctx = useMemo<EditorCtx | null>(() => project && ({
-    project, slug, update: store.update, patchQuiet: store.patchQuiet, issues, env, step, select, toast, autofill,
-  }), [project, slug, store.update, store.patchQuiet, issues, env, step, select, toast, autofill]);
+    project, slug, update: store.update, patchQuiet: store.patchQuiet, issues, env, step, select, toast, autofill, reveal,
+  }), [project, slug, store.update, store.patchQuiet, issues, env, step, select, toast, autofill, reveal]);
 
   if (store.error && !project) return <div className="home"><div className="top"><Mark /></div><div className="home-in"><h1>Couldn’t open “{slug}”</h1><p className="sub">{store.error}</p><button className="btn" onClick={() => go(null)}>All campaigns</button></div></div>;
   if (!ctx || !project) return <div className="home"><div className="top"><Mark /></div></div>;
@@ -205,9 +255,9 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
           <button className="btn icon ghost" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!store.canRedo} onClick={redo}>{Icon.redo}</button>
           <button className="btn" onClick={() => autofill()}>{Icon.wand}Autofill</button>
           <a className="btn" href={`/preview/${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer">{Icon.ext}Open preview</a>
-          <button className="btn primary" onClick={() => select("publish")}>{Icon.ship}Publish{errs ? <span className="badge err" style={{ marginLeft: 2 }}>{errs}</span> : null}</button>
+          <button className="btn primary" onClick={() => select("publish")}>{Icon.ship}Export{errs ? <span className="badge err" style={{ marginLeft: 2 }}>{errs}</span> : null}</button>
         </div>
-        <div className={`work${step === "mailer" ? " wide-editor" : ""}`}>
+        <div className={`work${stageOf(step) === "mailer" ? " wide-editor" : ""}`}>
           <JourneyRail />
           <Editor />
           <Preview />

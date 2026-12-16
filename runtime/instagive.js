@@ -6,6 +6,7 @@
      ig:goto {at}             go to a step: {view, set, step: n|"donate"|"checkout"|"thanks", t, freeze, dedicate, intro}
      ig:freeze {t} / ig:play  hold the story clock at t ms, or let it run
      ig:measure {id}          fit check (blueprint §14.5); answers ig:fit {id, layout, issues}
+     ig:edit {on}             click to edit: a click on something reports ig:edit-at {path}, its place in the config
    and it reports ig:ready, ig:state {at} and ig:handoff {url}. */
 (() => {
   "use strict";
@@ -13,6 +14,7 @@
   let mount = document.getElementById("instagive");
   if (!mount){ mount = document.createElement("div"); mount.id = "instagive"; document.body.appendChild(mount); }
   let current = null;
+  const EDIT = { on: false }; // builder preview only; outlives a rebuild
   const start = (config, at) => { if (current) current.destroy(); current = boot(config, at); return current; };
 
   if (BOOT.preview){
@@ -20,6 +22,7 @@
       const m = e.data;
       if (!m || typeof m.type !== "string" || m.type.indexOf("ig:") !== 0) return;
       if (m.type === "ig:config") start(m.config, m.at || (current && current.at()));
+      else if (m.type === "ig:edit"){ EDIT.on = !!m.on; if (current) current.command(m); }
       else if (current) current.command(m);
     });
   }
@@ -144,7 +147,9 @@
       const title = (logo || m.title) ? `<h1 class="pkg-title">${logo}${m.title ? `<span>${esc(m.title)}</span>` : ""}</h1>` : "";
       const qr = C.qr && C.qr.file ? `<img class="mailer-qr" src="${esc(A(C.qr.file))}" width="370" height="370" alt="${esc(S.qrAlt)}">` : "";
       const note = m.scanNote && qr ? `<p class="scan-note" aria-hidden="true">${esc(m.scanNote)}${ICON.note}</p>` : "";
-      const splash = m.splash && C.brand.logoWhite ? `<div class="splash" id="splash" hidden aria-hidden="true"><img src="${esc(A(C.brand.logoWhite))}" alt=""></div>` : "";
+      /* The white logo on the primary color; without one, the color logo as supplied, on white */
+      const splashLogo = C.brand.logoWhite || C.brand.logoColor;
+      const splash = m.splash && splashLogo ? `<div class="splash${C.brand.logoWhite ? "" : " light"}" id="splash" hidden aria-hidden="true"><img src="${esc(A(splashLogo))}" alt=""></div>` : "";
       return `<section class="mailer" id="mailer" hidden aria-label="${esc(S.printedMailer)}">
         <div class="mailer-inner">${title}
           <div class="pkg" style="--dw:${d.width};--dh:${d.height};--ps:${d.pieceScale}"><div class="pkg-stage" id="pkg">${pieces}</div></div>
@@ -486,7 +491,7 @@
     function updateCaptions(){
       const s = STORIES[idx]; if (!s) return;
       const el = slideEls[idx];
-      const titleUntil = s.captions.length ? s.captions[0][0] + 200 : (s.lead ? 5200 : 4200);
+      const titleUntil = s.captions.length ? s.captions[0][0] + 200 : (s.lead || stripTags(s.name).length > 32 ? 5200 : 4200);
       el.querySelector(".titlecard").classList.toggle("show", elapsed < titleUntil);
       let k = -1;
       s.captions.forEach(([t], i) => { if (elapsed >= t) k = i; });
@@ -780,7 +785,81 @@
       return { layout: layoutName, issues };
     }
 
+    /* ---------- Click to edit (builder preview only) ----------
+       Each entry is something on the page and where it lives in the config. The smallest one under the pointer
+       wins, found by its box and not by who takes the click, since titles and captions sit under the tap layer. */
+    let unhover = () => {};
+    if (PREVIEW){
+      const story = el => { const sl = el.closest(".slide"), i = sl ? slideEls.indexOf(sl) : idx; return `storySets.${SET}.stories.${Math.max(0, Math.min(i, STORIES.length - 1))}`; };
+      const now = () => `storySets.${SET}.stories.${Math.min(idx, Math.max(0, STORIES.length - 1))}`;
+      const EDITS = [
+        [".pkg-title img", () => "brand.logoColor"], [".pkg-title span", () => "mailer.title"],
+        [".piece", el => `mailer.pieces.${pieces.indexOf(el)}.name`],
+        [".mailer-qr", () => "qr.file"], [".scan-note", () => "mailer.scanNote"], [".mailer-cta", () => "mailer.openLabel"],
+        [".slide.story", el => story(el) + ".video"], [".slide.story .titlecard", el => story(el) + ".name"],
+        [".slide.story .caption", el => story(el) + ".captions"], [".slide.story .ph-tag", el => story(el) + ".placeholder"],
+        [".hdr .mark", () => "brand.mark"], [".hdr .who b", () => "org.name"],
+        ["#label", () => STORIES[idx] ? now() + ".label" : "campaign.name"],
+        ["#cta", () => "cta.title"],
+        [".side-brand", () => "org.name"], [".side-head", () => "campaign.name"], ["#sideCard", () => now() + ".name"],
+        [".ring[data-story]", el => `storySets.${SET}.stories.${el.dataset.story}.ring`], [".rings-head", () => "donate.storiesLabel"],
+        [".dz-logo", () => "brand.logoColor"], [".dz-top .badges", () => "donate.badges"],
+        [".dz-head .kicker", () => "campaign.name"], [".dz-head h1", () => "campaign.headline"], [".dz > .lede", () => "campaign.body"],
+        [".match", () => "campaign.match.text"],
+        [".w-title", () => "donate.widgetTitle"], [".freq", () => "donate.frequencies.onceLabel"],
+        [".amts", () => "donate.amounts"], [".amt-in", () => "donate.minimum"],
+        [".ded-row", () => "donate.dedication.enabled"], [".express", () => "donate.express.googlePay"],
+        [".kform .cards", () => "donate.cardMarks"],
+        [".dz-links:not(.dz-help)", () => "donate.links"], [".dz-help", () => "donate.help"], [".help-bar", () => "donate.help"],
+        ["#sheetTitle", () => "checkout.title"], ["#sum", () => "checkout.lineItem"],
+        [".sheet .pay", () => "donate.checkoutMethods.cardLabel"], [".sheet .fine", () => "checkout.fine"],
+        [".thanks h1", () => "thanks.title"], [".thanks h1 + p", () => "thanks.body"], [".thanks .receipt", () => "campaign.appealCode"],
+        [".thanks .sig-line", () => "thanks.signoff"], [".thanks .receipt ~ p:not(.sig-line)", () => "thanks.receiptNote"],
+        [".thanks [data-again]", () => "thanks.again"],
+      ];
+      const hitAt = (x, y) => {
+        if (!EDIT.on || !view) return null;
+        const z = $("#zoom");
+        if (z && !z.hidden) return null; // the full-size viewer is for looking
+        const scope = sheet.classList.contains("open") ? sheet : view === "mailer" ? mailerEl : appEl;
+        if (!scope) return null;
+        let best = null;
+        for (const [sel, path] of EDITS) scope.querySelectorAll(sel).forEach(el => {
+          const sl = el.closest(".slide.story");
+          if (sl && !sl.classList.contains("active")) return;
+          if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true, checkOpacity: true, checkVisibilityCSS: true })) return;
+          const r = el.getBoundingClientRect(), area = r.width * r.height;
+          if (area < 16 || x < r.left || x > r.right || y < r.top || y > r.bottom) return;
+          if (!best || area < best.area) best = { el, area, path };
+        });
+        return best;
+      };
+      const box = document.createElement("div");
+      box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;display:none;border-radius:4px;outline:2px solid #fff;box-shadow:0 0 0 4px rgba(20,18,19,.62)";
+      mount.appendChild(box);
+      const hover = h => {
+        box.style.display = h ? "block" : "none";
+        root.setProperty("cursor", h ? "pointer" : "");
+        if (!h) return;
+        const r = h.el.getBoundingClientRect();
+        box.style.left = r.left + "px"; box.style.top = r.top + "px"; box.style.width = r.width + "px"; box.style.height = r.height + "px";
+      };
+      unhover = () => hover(null);
+      on(document, "mousemove", e => hover(hitAt(e.clientX, e.clientY)));
+      on(document, "mouseleave", unhover);
+      on(document, "scroll", unhover, { capture: true });
+      /* the tap layer works on press and release, so those are held back too */
+      for (const ev of ["pointerdown", "pointerup"]) on(document, ev, e => { if (hitAt(e.clientX, e.clientY)) e.stopPropagation(); }, { capture: true });
+      on(document, "click", e => {
+        const h = hitAt(e.clientX, e.clientY);
+        if (!h) return;
+        e.preventDefault(); e.stopPropagation();
+        post("ig:edit-at", { path: h.path(h.el) });
+      }, { capture: true });
+    }
+
     function command(m){
+      if (m.type === "ig:edit"){ if (!EDIT.on) unhover(); return; }
       if (m.type === "ig:goto") applyAt(m.at);
       else if (m.type === "ig:freeze"){ freeze = true; seek(typeof m.t === "number" ? m.t : freezeT); syncPause(); postState(); }
       else if (m.type === "ig:play"){ freeze = false; last = performance.now(); syncPause(); postState(); }

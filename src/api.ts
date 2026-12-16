@@ -1,5 +1,5 @@
-import type { CopyFilesReq, TranscribeReq, ScanSiteReq, SiteScan,
-  BurnQrReq, CreateProjectReq, EnvInfo, ExportReq, Job, PdfReq, PosterReq, ProjectSummary, QrReq, QrResult, VideoReq,
+import type { ClientSummary, CopyFilesReq, TranscribeReq, ScanSiteReq, SiteLogo, SiteScan, UseClientResult,
+  BurnQrReq, CreateProjectReq, EnvInfo, ExportReq, Job, PdfBrand, PdfBrandReq, PdfReq, PosterReq, ProjectSummary, QrReq, QrResult, VideoReq,
 } from "../shared/api.ts";
 import type { AssetInfo, Project } from "../shared/schema.ts";
 
@@ -26,10 +26,16 @@ export const api = {
   video: (slug: string, req: VideoReq) => post<{ job: Job }>(P(slug) + "/video", req),
   poster: (slug: string, req: PosterReq) => post<{ asset: AssetInfo }>(P(slug) + "/poster", req),
   pdf: (slug: string, req: PdfReq) => post<{ job: Job }>(P(slug) + "/pdf", req),
+  pdfBrand: (slug: string, req: PdfBrandReq) => post<PdfBrand>(P(slug) + "/pdf-brand", req),
   qr: (slug: string, req: QrReq) => post<QrResult>(P(slug) + "/qr", req),
   burnQr: (slug: string, req: BurnQrReq) => post<{ asset: AssetInfo }>(P(slug) + "/burn-qr", req),
   transcribe: (slug: string, req: TranscribeReq) => post<{ job: Job }>(P(slug) + "/transcribe", req),
   copyFiles: (slug: string, req: CopyFilesReq) => post<{ assets: AssetInfo[] }>(P(slug) + "/copy-files", req),
+  clients: () => fetch("/api/clients").then((r) => json<{ clients: ClientSummary[] }>(r)),
+  saveClient: (from: string) => post<ClientSummary>("/api/clients", { from }),
+  removeClient: (slug: string) => fetch("/api/clients/" + encodeURIComponent(slug), { method: "DELETE" }).then((r) => json<{ ok: true }>(r)),
+  useClient: (slug: string, client: string) => post<UseClientResult>(P(slug) + "/use-client", { client }),
+  logoInfo: (slug: string, paths: string[]) => post<{ logos: SiteLogo[] }>(P(slug) + "/logo-info", { paths }),
   scanSite: (slug: string, req: ScanSiteReq) => post<SiteScan>(P(slug) + "/scan-site", req),
   exportSite: (slug: string, req: ExportReq) => post<{ job: Job }>(P(slug) + "/export", req),
   job: (id: string) => fetch(`/api/jobs/${encodeURIComponent(id)}`).then((r) => json<Job>(r)),
@@ -66,5 +72,6 @@ export async function waitJob<R>(id: string, onUpdate?: (j: Job<R>) => void): Pr
   }
 }
 
+export const clientFileUrl = (slug: string, path: string) => `/client-files/${encodeURIComponent(slug)}/${path}`;
 export const fileUrl = (slug: string, path: string | null | undefined) =>
   path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : `/files/${encodeURIComponent(slug)}/${path}`) : "";

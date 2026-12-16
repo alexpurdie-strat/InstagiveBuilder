@@ -4,6 +4,8 @@
    Asset fields hold paths relative to the project folder (for example "assets/brand/logo.png"); the runtime
    prefixes them with its asset base and the build's version tag. */
 
+import { stripTags } from "./rich.ts";
+
 export type RichText = string; // may contain <em>…</em> (rendered upright in the emphasis color)
 
 export interface Link { label: string; url: string }
@@ -26,8 +28,8 @@ export interface ProcessInfo {
 
 export interface Story {
   id: string;
-  ring: string;             // circle label, 12 chars max
-  label: string;            // header line under the brand name, ~28 chars
+  ring: string;             // circle label, 12 chars max ("" = follow the title, see storyLabels)
+  label: string;            // header line under the brand name, ~28 chars ("" = follow the title)
   lead: string;             // white start of the title (optional)
   name: RichText;           // colored end of the title
   meta: string;             // credit line
@@ -150,7 +152,7 @@ export interface FitIssue { code: string; level: "error" | "warn"; msg: string }
 export interface ExportInfo { at: string; dir: string; zip: string; url: string; version: string; files: number; bytes: number }
 
 /* Values autofill wrote and no one has checked yet: config path -> where the value came from */
-export type FilledMarks = Record<string, "website" | "mailer" | "transcript" | "file name">;
+export type FilledMarks = Record<string, "website" | "mailer" | "transcript" | "file name" | "logo file">;
 
 export interface Project {
   slug: string;
@@ -190,7 +192,7 @@ export const DEFAULT_STRINGS: Strings = {
 
 export function blankStory(n = 1): Story {
   return {
-    id: uid("s-"), ring: `Story ${n}`, label: `Story ${n}`,
+    id: uid("s-"), ring: "", label: "",
     lead: "[White lead-in]", name: "[colored words]", meta: "[Name · role]",
     video: null, poster: null, dur: 15000, startAt: 0, cta: "",
     captions: [[5200, "[First line of the voiceover script]"], [10000, "[Next line]"]],
@@ -295,18 +297,81 @@ export function normalizeConfig(c: Partial<Config> & Record<string, any>): Confi
   const cfg: Config = merge(base, c);
   cfg.storySets = (cfg.storySets?.length ? cfg.storySets : base.storySets).map((set) => ({
     ...set,
-    stories: set.stories.map((s) => Object.assign({ ...blankStory(), placeholder: null, captions: [] }, s)),
+    stories: set.stories.map((s) => {
+      const out: Story = Object.assign({ ...blankStory(), placeholder: null, captions: [] }, s);
+      /* "Story 3" was the label every story used to start with; an empty one now follows the title */
+      if (UNTOUCHED_LABEL.test(out.ring)) out.ring = "";
+      if (UNTOUCHED_LABEL.test(out.label)) out.label = "";
+      return out;
+    }),
   }));
   const pieceDefaults = { imgSource: null, pxW: 0, pxH: 0, alt: "", rotMobile: 0, zoomWidth: 1100, qr: null, group: 0, order: 0, z: 1 };
   cfg.mailer.pieces = cfg.mailer.pieces.map((p) => Object.assign({ ...pieceDefaults }, p));
   return cfg;
 }
 
-/* ---------- Journey steps (the builder's rail, and where the preview jumps) ---------- */
+/* ---------- Story labels ---------- */
+
+const UNTOUCHED_LABEL = /^Story \d+$/;
+const isReal = (t: string) => !!t && !/\[[^\]]*\]/.test(t); // not empty, not a [placeholder]
+const bare = (t: string) => t.replace(/[\s.,;:!?…–—-]+$/, "");
+/* Whole words that fit in `max` characters */
+function wordsWithin(t: string, max: number): string {
+  const out: string[] = [];
+  for (const w of t.split(" ")) { if ([...out, w].join(" ").length > max) break; out.push(w); }
+  return bare(out.join(" ")) || t.slice(0, max);
+}
+
+/* A story's title is one line, with the words to show in the client's color between asterisks. It's stored either
+   as a white lead-in plus colored words (how transcripts fill it) or as one string with <em>; both draw the same.
+   Editing it writes the second form. */
+export function titleStars(s: Pick<Story, "lead" | "name">): string {
+  const lead = isReal((s.lead || "").trim()) ? s.lead : "";
+  const name = isReal(stripTags(s.name || "").trim()) ? s.name : "";
+  if (!lead.trim()) return name.replace(/<em>(.*?)<\/em>/gi, "*$1*").replace(/<[^>]+>/g, "");
+  const n = stripTags(name).trim();
+  return n ? `${lead.trim()} *${n}*` : lead;
+}
+/* A story's two short labels follow its title unless someone writes their own. The header line is the whole
+   title, cut at a word with an ellipsis past 28 characters. The circle label is the colored words when they
+   fit in 12 characters. With no title yet, or colored words too long for the circle, it's "Story 3". */
+export function storyLabels(s: Pick<Story, "ring" | "label" | "lead" | "name">, i: number): { ring: string; label: string; cut: boolean } {
+  const clean = (t: string) => stripTags(t || "").replace(/\s+/g, " ").trim();
+  const name = clean(s.name), lead = clean(s.lead), fallback = `Story ${i + 1}`;
+  const title = isReal(name) ? bare([isReal(lead) ? lead : "", name].filter(Boolean).join(" ")) : "";
+  let ring = (s.ring || "").trim(), label = (s.label || "").trim(), cut = false;
+  if (!ring) {
+    /* the colored words: the whole second half after a lead-in, else the emphasized words, else a short title itself */
+    const ems = [...(s.name || "").matchAll(/<em>(.*?)<\/em>/gi)].map((m) => clean(m[1])).join(" ");
+    const n = isReal(name) ? bare(isReal(lead) ? name : ems || name) : "";
+    ring = n && n.length <= 12 ? n[0].toUpperCase() + n.slice(1) : fallback;
+  }
+  if (!label) {
+    if (!title) label = fallback;
+    else if (title.length <= 28) label = title;
+    else { label = wordsWithin(title, 27) + "…"; cut = true; }
+  }
+  return { ring, label, cut };
+}
+
+/* ---------- Journey steps (where the preview jumps) and the rail's five stages ---------- */
 
 export type StepId =
   | "brand" | "campaign" | "mailer" | "qr" | "cta" | "donate" | "checkout" | "thanks" | "publish"
   | `story:${string}`;
+
+/* The rail shows five stages. Each is one page in the editor, made of the steps listed here, top to bottom;
+   Stories is one page per story (story:<set>:<index>). */
+export type StageId = "details" | "mailer" | "stories" | "giving" | "export";
+export const STAGES: { id: StageId; title: string; steps: StepId[] }[] = [
+  { id: "details", title: "Details", steps: ["brand", "campaign"] },
+  { id: "mailer", title: "Mailer", steps: ["mailer"] },
+  { id: "stories", title: "Stories", steps: [] },
+  { id: "giving", title: "Giving", steps: ["cta", "donate", "checkout", "thanks"] },
+  { id: "export", title: "Export", steps: ["publish", "qr"] },
+];
+export const stageOf = (step: StepId): StageId =>
+  step.startsWith("story:") ? "stories" : STAGES.find((s) => s.steps.includes(step))?.id ?? "details";
 
 export interface PreviewAt {
   view: "mailer" | "stories";

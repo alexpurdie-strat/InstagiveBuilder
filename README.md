@@ -19,32 +19,71 @@ npm start            # http://localhost:5280
 | `shared/` | The config schema and defaults, color math (contrast, derived link/tint), fonts, and the validator for the blueprint's §14.2 rules. |
 | `runtime/` | The Instagive page itself (`instagive.js` + `instagive.css`). It reads one config object. The builder preview and the export run this same code. |
 | `server/` | Vite middleware: project storage, uploads, the video pipeline (720×1280 H.264, two-pass loudnorm to −16 LUFS, poster), PDF import (TrimBox crop at 300 dpi), QR generation and burn-in, and export. |
-| `src/` | The builder UI: the journey rail, step editors, and a live preview. The preview has three views: Preview, Journey and Fit check (the 13 QA sizes). |
+| `src/` | The builder UI: the five-step rail, one page of settings per step, and a live preview. The preview has three views: Preview, Journey and Fit check (the 13 QA sizes). |
 | `src/brand/` | RKD Group brand tokens and logos, copied unchanged from the rkd-web-tokens package. The builder's own styling uses only these. Don't edit them: update them from the brand hub. |
 | `projects/<slug>/` | One folder per campaign: `project.json` (config), `assets.json`, `assets/`, `qr/`, `uploads/`. Not in git. |
+| `clients/<slug>/` | One folder per saved client: `client.json` and its logo files. Not in git. |
 | `exports/<slug>/` | `site/` (upload its contents to the published URL) and a versioned zip. Not in git. |
 
 The preview iframe loads `/preview/<slug>`, then receives the unsaved config over `postMessage`, so edits show without a reload.
 
 ## Starting a campaign
 
-The first page asks for one thing: the client's files. Drop the print PDF and the story videos (transcripts help too). They collect in a list, so you can add them in several goes and take any out; nothing is uploaded or read until you press Continue. Then Instagive makes the campaign, reads the files and opens a setup page with what it could tell:
+The first page asks for one thing: the client's files. Drop the print PDF and the story videos (logo files and transcripts help too). They collect in a list, so you can add them in several goes and take any out; nothing is uploaded or read until you press Continue. Then Instagive makes the campaign, reads the files and opens a setup page with what it could tell:
 
 - **Client**, from who the check is payable to, the 501(c)(3) line or the name repeated across the pieces.
 - **Campaign**, from the PDF's file name.
 - **Client website**, from the address printed on the mailer.
-- **Start from**: a new client, or the brand, gift form and payment page of an earlier campaign for the same client. An earlier campaign with the same client name is picked for you.
+- **Start from**: a new client, a saved client, or the brand, gift form and payment page of an earlier campaign for the same client. A saved client with the same name is picked for you; failing that, an earlier campaign with the same client name.
 
-A green check marks each answer the files gave; hover it to see the source. Change anything that's off, then open the campaign. For a new client with a website, Autofill opens on the site scan next. With no files yet, "Start with the details" asks the same four questions and creates the campaign once it has a name.
+A green check marks each answer the files gave; hover it to see the source. Under those four answers, "Read from the files" lists every other value the files filled in (logo, main color, headline, body, appeal code, match, gift amounts, give label, sign-off, story titles and credits), each in the same field the editor uses. Change anything that's wrong right there. A value that's right needs nothing: there is no accepting or ticking off, here or in the editor.
+
+### The brand, from the files
+
+- **From the print PDF.** The client's logo is cropped from the art as printed, never redrawn or recolored. The main color is the logo's own color; without a logo, it's the flat color the pieces use most. The logo is found by where it sits: a graphic with the client's name or return address, near the top of a piece, repeated from piece to piece. Both are guesses, so they're first in the list to check. Art on colored stock, or with only a reversed (white) logo, gives no logo.
+- **From logo files.** PNG, SVG or JPG files dropped with the rest go to the slot they fit: a wide one is the color logo, a square one the compact mark, a white one the white logo ("white", "reversed" or "mark" in the file name settles a close call). The color logo's own color becomes the main color. Logo files replace anything guessed from the print.
+- **From a saved client or the website.** Either one replaces what was guessed from the print.
+
+### Saved clients
+
+On the Details page, "Save this client" keeps the client's name, brand, gift form, checkout, thank-you and payment page in `clients/<name>/` on this computer. The next campaign for that client starts with them: pick the client under "Saved clients" on the first page, or drop the new files and the setup page picks the saved client whose name matches the print. The campaign's own copy, stories, mailer and QR code are never saved with the client. Saving the same client again replaces it; the earlier version, and any client you remove, moves to `clients/.trash`. The folder is not in git.
+
+## The five steps
+
+The rail has five steps, in the order a campaign is put together. Each is one page; the preview follows the part of the page you're working in.
+
+| Step | What's on the page |
+| --- | --- |
+| Details | The client's brand (name, logos, colors, typeface), then the campaign copy. |
+| Mailer | The printed pieces on the desk: title, each piece's name and alt text, the QR hotspot. |
+| Stories | The stories as a row of circles across the top: pick one, drag to reorder, add one. Below, that story's video, title, credit and captions. The title is one line, with *asterisks* around the words to show in the client's color. |
+| Giving | The Give button, the gift page (amounts first), checkout and the thank-you. |
+| Export | The checklist, the QR code, then the export itself. |
+
+Each page opens on the few things that change from campaign to campaign. Everything else (the other logos and colors, piece sizes and positions, giving options, dedication, sheet copy, interface text, build switches) is under "More options", closed, with working defaults. A closed "More options" row shows a count when something inside still needs attention, and opens by itself when something inside is broken.
+
+A story's two labels follow its title: the line next to the mark in the story header is the title (cut at a word if it's long), and the label under the story circle is the title's colored words when they're short, otherwise "Story 1", "Story 2". Write your own under the story's "More options" only to say it differently; clear the field to follow the title again.
+
+### Click to edit
+
+In the preview, click anything (a title, the Give button, an amount, a logo, a mail piece) and the editor turns to its field, opens the section it's in and puts the cursor there. The pointer button in the preview's toolbar turns this off, so the page works as it will for a donor: taps move between stories, amounts select, the checkout opens.
+
+The checklist on the Export page has two parts. "To fix" and "to do" are what the page needs before it goes out: a missing video, placeholder copy, example links, the published address. Each line has a Go button that opens the right page at the right part. "Optional" holds notes that have a fallback, so they never hold up an export:
+
+- No compact mark: the story header shows the client's name on its own.
+- No white logo: the mailer splash shows the color logo, as supplied, on white.
+- No appeal code, a long client name, a title too long for the story header, or an amount count other than six.
+
+The QR code is made for you once the published address is the campaign's real one, and made again when that address changes. The QR part of the Export page still has the ink, error correction and a Regenerate button. A code already placed on the print art is not replaced: press Update on that piece after the address changes.
 
 ## Autofill
 
-**Autofill** starts from what the client already has. The first page runs it on the files you drop; it's also in the top bar and in the Brand, Mailer and Story editors.
+**Autofill** starts from what the client already has. The first page runs it on the files you drop; it's also in the top bar and on the Details, Mailer and Stories pages.
 
 | Source | What it fills |
 | --- | --- |
-| Client website | Name and short name, logos (color, compact mark, white), primary color, typefaces (licensed fonts get the nearest Google match), payment page, footer and help links. Sites that turn away automated requests can be scanned from pasted page source. |
-| Print PDF | One piece per page, named by what it looks like, with alt text from its printed copy and printed QR codes found. Then the headline, body, ask amounts, appeal code, match line and cap, reply line and signer, for review. |
+| Client website | Name and short name, logos (color, compact mark, white), primary color, typefaces (licensed fonts get the nearest Google match), payment page, footer and help links. Sites that block automated visits aren't read; add their logos and colors on the Details page. |
+| Print PDF | One piece per page, named by what it looks like, with alt text from its printed copy and printed QR codes found. Then the logo and main color (when the brand is still empty), the headline, body, ask amounts, appeal code, match line and cap, reply line and signer, for review. |
 | Story files | Videos fill the placeholder stories in order. A transcript with the same file name (SRT, VTT or text) gives a title idea, the credit and, for placeholders, the script as timed captions. Videos without one are transcribed on this computer (below). |
 
 ### Transcripts on this computer
@@ -58,7 +97,7 @@ npm run setup:transcribe            # small.en, 488 MB, checksum-verified into m
 
 `npm run setup:transcribe -- base.en` is smaller and faster; `-- small` is multilingual, for campaigns whose language isn't English. An 85-second story takes about 5 seconds on an M1 Pro.
 
-Nothing is applied without review, and nothing is written from scratch: every value comes from the client's site, print or recordings. Each filled field carries a "From website" (or mailer, transcript, file name) tag until someone checks it or edits it, and the Publish checklist counts what's left to check per step.
+Nothing is written from scratch: every value comes from the client's site, print or recordings, and Autofill in the editor shows what it found before applying it. Filled fields carry no mark and there is nothing to press on a value that's right: change the ones that are wrong, on the setup page or later in the editor.
 
 ## Sample material
 

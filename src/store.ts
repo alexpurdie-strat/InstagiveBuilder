@@ -80,10 +80,16 @@ export interface EditorCtx {
   issues: Issue[];
   env: EnvInfo | null;
   step: StepId;
-  select: (s: StepId) => void;
+  /* Go to a step. `quiet` is for the editor itself: the person is already working in that part of the page,
+     so the address and the preview follow without scrolling or adding a Back step. */
+  select: (s: StepId, quiet?: boolean) => void;
   toast: (msg: string) => void;
   autofill: (tab?: "website" | "mailer" | "stories", url?: string) => void;
+  /* Go to the field that holds this value (a config path) and point at it: what a click in the preview does */
+  reveal: (path: string) => void;
 }
+/* The step of the last quiet move, for the editor to skip its scroll once */
+export const nav: { quiet: StepId | null } = { quiet: null };
 export const Ctx = createContext<EditorCtx | null>(null);
 export function useEd(): EditorCtx {
   const c = useContext(Ctx);

@@ -84,10 +84,15 @@ a.btn{text-decoration:none}
 
 /* ---------- Journey rail ---------- */
 .rail{counter-reset:stage;background:var(--rail);border-right:1px solid var(--line);overflow-y:auto;padding:14px 10px 30px}
-.stage-h{display:flex;align-items:center;gap:8px;margin:14px 8px 6px;font-size:11px;color:var(--muted);font-family:var(--rkd-type-eyebrow-family);font-weight:var(--rkd-type-eyebrow-weight);letter-spacing:var(--rkd-type-eyebrow-letter-spacing);text-transform:var(--rkd-type-eyebrow-transform);line-height:var(--rkd-type-eyebrow-line-height)}
-.stage-h:first-child{margin-top:2px}
-.stage-h::before{counter-increment:stage;content:counter(stage,decimal-leading-zero) " //"}
-.stage-h .spacer{height:1px;background:var(--line)}
+/* Five stages, numbered, one page each */
+.rail .jlist{display:flex;flex-direction:column;gap:4px}
+.rail .jlist::before{left:22px;top:26px;bottom:26px}
+.rail .jitem{min-height:56px;padding:9px 8px;gap:11px}
+.rail .jitem .node{width:28px;height:28px}
+.rail .jitem .node svg{width:14px;height:14px}
+.rail .jitem .t b{font-size:13.5px}
+.rail .jitem .t b::before{counter-increment:stage;content:counter(stage,decimal-leading-zero) " // ";font-family:var(--rkd-type-eyebrow-family);font-weight:var(--rkd-type-eyebrow-weight);font-size:11px;letter-spacing:.06em;color:var(--muted)}
+.rail .jitem .t small{margin-top:1px}
 .jlist{position:relative;margin:0;padding:0;list-style:none}
 .jlist::before{content:"";position:absolute;left:19px;top:8px;bottom:8px;width:1.5px;background:var(--k18)}
 .jitem{position:relative;display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px 6px 8px;border:1px solid transparent;border-radius:var(--r);background:none;text-align:left;color:var(--text);min-height:36px}
@@ -101,20 +106,38 @@ a.btn{text-decoration:none}
 .jitem .t{flex:1;min-width:0;line-height:1.25}
 .jitem .t b{display:block;font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jitem .t small{display:block;color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jitem.drag-over{box-shadow:inset 0 2px 0 var(--accent)}
 .badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:10.5px;font-weight:700;flex:none}
 .badge.err{background:var(--err-soft);color:var(--err)}
 .badge.warn{background:var(--warn-strong);color:var(--ink)}
 .badge.ok{background:transparent;color:var(--ink);padding:0}
 .badge.ok svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.4}
-.addrow{display:flex;gap:6px;margin:4px 0 0 34px}
-.setbar{display:flex;align-items:center;gap:4px;margin:0 4px 6px 34px;flex-wrap:wrap}
+.setbar{display:flex;align-items:center;gap:4px;margin:0 0 8px;flex-wrap:wrap}
 .setbar button{height:22px;padding:0 8px;border-radius:11px;border:1px solid var(--line);background:var(--panel);font-size:11.5px;font-weight:600;color:var(--muted)}
 .setbar button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--warmth)}
 
 /* ---------- Editor panel ---------- */
 .editor{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;min-width:0}
 .ed-head{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--warmth) 94%,transparent);backdrop-filter:blur(8px);padding:16px 18px 12px;border-bottom:1px solid var(--line-2)}
+/* A stage's page is its parts, one under the other, each with its own sticky heading */
+.part + .part{border-top:1px solid var(--ink)}
+.part:not(:last-child) .ed-body{padding-bottom:26px}
+/* Stories: the story circles stay in reach, and the story's own heading scrolls with the page */
+.stabs{position:sticky;top:0;z-index:6;padding:12px 12px 6px;background:color-mix(in srgb,var(--warmth) 94%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line-2)}
+.stabs-row{display:flex;gap:2px;overflow-x:auto}
+.stab{position:relative;flex:none;width:60px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:5px 2px 6px;border:0;border-radius:var(--r-sm);background:none;color:var(--muted);font:inherit;cursor:pointer}
+.stab .ring{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--k12) center 30%/cover no-repeat;border:2px solid var(--panel);box-shadow:0 0 0 1.5px var(--k28);font-size:13px;font-weight:700;color:var(--ink)}
+.stab .ring svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+.stab .nm{max-width:56px;font-size:11px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stab:hover .ring{box-shadow:0 0 0 1.5px var(--ink)}
+.stab[aria-selected="true"]{color:var(--ink)}
+.stab[aria-selected="true"] .ring{box-shadow:0 0 0 2px var(--red)}
+.stab[aria-selected="true"] .nm{font-weight:600}
+.stab .badge{position:absolute;top:0;right:3px;min-width:16px;height:16px;padding:0 4px;font-size:10px;box-shadow:0 0 0 1.5px var(--panel)}
+.stab.add .ring{background:none;box-shadow:none;border:1.5px dashed var(--k28);color:var(--muted)}
+.stab.add:hover .ring{border-color:var(--ink);color:var(--ink);box-shadow:none}
+.stab.drag-over{box-shadow:inset 2px 0 0 var(--accent)}
+.stab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.stage-stories .ed-head{position:static;background:none;backdrop-filter:none}
 .ed-head h2{margin:0;font-family:var(--rkd-type-intro-family);font-weight:var(--rkd-type-intro-weight);line-height:var(--rkd-type-intro-line-height);font-size:24px;color:var(--ink)}
 .ed-head h2 .row{font-family:var(--font);font-size:13px;font-weight:400}
 .ed-head h2 .row > :first-child{font-family:var(--rkd-type-intro-family);font-size:24px;font-weight:var(--rkd-type-intro-weight)}
@@ -128,6 +151,33 @@ a.btn{text-decoration:none}
 .sec-h p{margin:0}
 .sec > p.lede{margin:-6px 0 12px;color:var(--muted)}
 .fields{display:flex;flex-direction:column;gap:14px}
+/* The review list: every autofilled value, in one place */
+.rv{display:flex;flex-direction:column;gap:20px;text-align:left}
+.rv-group{display:flex;flex-direction:column;gap:14px}
+.rv-group h4{margin:0;padding-bottom:6px;border-bottom:1px solid var(--line-2);font-size:12px;color:var(--ink);font-family:var(--rkd-type-eyebrow-family);font-weight:var(--rkd-type-eyebrow-weight);letter-spacing:var(--rkd-type-eyebrow-letter-spacing);text-transform:var(--rkd-type-eyebrow-transform)}
+.rv-raw{padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);font-size:12px;overflow-wrap:anywhere}
+.rv .more-b.fields{gap:14px}
+.start-review{width:min(620px,100%);margin-top:16px;padding:24px;border:1px solid var(--ink);border-radius:var(--r);background:color-mix(in srgb,var(--warmth) 86%,transparent);backdrop-filter:blur(2.5px);text-align:left}
+.start-review h2{margin:0 0 14px;font-family:var(--display);font-weight:400;font-size:22px;line-height:1.15;color:var(--ink)}
+/* "More options": the settings most campaigns leave alone, closed until asked for */
+.more{border-top:1px dashed var(--k28);margin-top:2px}
+.more-h{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 0;border:0;background:none;color:var(--muted);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.more-h:disabled{cursor:default}
+.more-h b{flex:none;font-family:var(--display);font-weight:400;font-size:14.5px;color:var(--ink)}
+.more-h small{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.more-h .chev{flex:none;display:grid;place-items:center;width:16px;height:16px;color:var(--ink)}
+.more-h .chev svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+.more.open > .more-h .chev svg{transform:rotate(90deg)}
+.more-h:hover b{text-decoration:underline;text-underline-offset:3px}
+.more-h:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-sm)}
+.more-b.fields{padding:8px 0 6px}
+.more.block{margin-top:0;border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+.more.block > .more-h{min-height:46px}
+.more.block > .more-b > .sec:first-child{padding-top:8px}
+.more.block > .more-b > .sec:last-child{border-bottom:0}
+.sec + .more.block{border-top:0}
+.more.block:last-child{border-bottom:0}
+@media (prefers-reduced-motion:reduce){.more-h .chev svg{transition:none}}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .field{display:flex;flex-direction:column;gap:5px;min-width:0}
@@ -229,6 +279,20 @@ a.btn{text-decoration:none}
 .device{position:relative;background:var(--warmth);border-radius:10px;box-shadow:var(--shadow-lg),0 0 0 1px color-mix(in srgb,var(--ink) 8%,transparent);overflow:hidden}
 .device.phone{border-radius:22px}
 .device iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:var(--k8)}
+.pv-play{position:absolute;inset:0;display:grid;place-items:center;padding:0;border:0;background:transparent;cursor:pointer}
+.pv-play span{display:grid;place-items:center;width:68px;height:68px;border-radius:50%;background:color-mix(in srgb,var(--ink) 66%,transparent);color:var(--warmth);transition:background .15s,transform .15s}
+.pv-play svg{width:30px;height:30px;margin-left:3px;fill:currentColor;stroke:none}
+.pv-play:hover span{background:var(--ink);transform:scale(1.05)}
+.pv-play:focus-visible{outline:none}
+/* with click to edit on, only the round button takes the click; the rest of the phone goes to the page */
+.pv-play.spot{inset:auto;left:50%;top:50%;width:68px;height:68px;margin:-34px 0 0 -34px;border-radius:50%}
+.pv-edit[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--warmth)}
+/* the field a click in the preview led to */
+.flash{animation:flash 1.5s ease-out;border-radius:var(--r)}
+@keyframes flash{0%,35%{box-shadow:0 0 0 6px var(--warmth),0 0 0 8px var(--ink)}100%{box-shadow:0 0 0 6px transparent,0 0 0 8px transparent}}
+@media (prefers-reduced-motion:reduce){.flash{animation-timing-function:steps(1,end)}}
+.pv-play:focus-visible span{outline:2px solid var(--warmth);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.pv-play span{transition:none}.pv-play:hover span{transform:none}}
 .device-cap{position:absolute;left:0;right:0;bottom:-24px;text-align:center;font-size:10.5px;color:var(--muted);font-family:var(--rkd-type-caption-family);font-weight:var(--rkd-type-caption-weight);letter-spacing:var(--rkd-type-caption-letter-spacing);text-transform:var(--rkd-type-caption-transform)}
 .pv-scroll{position:absolute;inset:0;overflow:auto;padding:22px}
 .journey{display:flex;gap:28px;align-items:flex-start;padding:10px 6px 30px;width:max-content}
@@ -336,6 +400,17 @@ button.textlink{cursor:pointer}
 .recent > .eyebrow span{padding:2px 10px 2px 14px;background:var(--warmth);border-radius:var(--r)} /* keeps the dither out of the letters */
 .recent > .eyebrow::before,.recent > .eyebrow::after{content:"";flex:1;height:1px;background:var(--k28)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(264px,300px));justify-content:center;gap:16px}
+/* saved clients: one quiet row each, a click starts a campaign for that client */
+.recent.clients{margin-top:48px}
+.clientlist{list-style:none;margin:0 auto;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.clientlist li{display:flex;align-items:center;gap:2px;background:var(--warmth);border:1px solid var(--line);border-radius:var(--r);padding-right:4px}
+.clientlist li:hover{border-color:var(--ink)}
+.client{display:flex;align-items:center;gap:10px;height:44px;padding:0 10px 0 12px;border:0;background:none;color:var(--ink);cursor:pointer;font:inherit;text-align:left}
+.client .sw{width:12px;height:12px;border-radius:50%;flex:none}
+.client img{height:22px;max-width:96px;object-fit:contain}
+.client b{font-weight:700;white-space:nowrap}
+.client small{color:var(--muted);white-space:nowrap}
+.client small .arr{margin-left:4px}
 .pcard{display:flex;flex-direction:column;border:1px solid var(--k28);border-radius:var(--r);background:var(--warmth);overflow:hidden;text-align:left;padding:0;transition:border-color .15s}
 .pcard:hover{border-color:var(--ink)}
 .pcard .hero{height:96px;display:grid;place-items:center;border-bottom:1px solid var(--line-2)}
@@ -368,10 +443,6 @@ button.textlink{cursor:pointer}
 @media (prefers-reduced-motion:reduce){.spin,.job li.running i{animation:none}}
 
 /* Autofill review tags: Spark (AA with Editorial Black) marks a value autofill wrote and no one has checked */
-.filled{display:inline-flex;align-items:center;gap:6px;padding:1px 2px 1px 8px;border-radius:var(--r-sm);background:var(--rkd-color-spark);color:var(--ink);font-family:var(--font);font-weight:500;font-size:11px;white-space:nowrap}
-.filled button{display:inline-flex;align-items:center;gap:3px;border:0;border-left:1px solid color-mix(in srgb,var(--ink) 18%,transparent);background:transparent;color:var(--ink);font:inherit;font-weight:600;padding:1px 6px;cursor:pointer;border-radius:0 var(--r-sm) var(--r-sm) 0}
-.filled button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
-.filled button svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:2.4}
 
 /* Autofill panel */
 .modal:has(.af-tabs){width:min(760px,calc(100vw - 48px))}

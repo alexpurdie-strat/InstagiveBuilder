@@ -3,11 +3,11 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import type { Job, TranscribeResult, VideoResult } from "../../shared/api.ts";
 import { parseTranscript, titleIdeas } from "../../shared/extract.ts";
 import { resolveColors } from "../../shared/color.ts";
-import { stripTags } from "../../shared/rich.ts";
-import { blankStory, uid, type Caption, type Story } from "../../shared/schema.ts";
-import { storyStep, titleText } from "../../shared/validate.ts";
+import { escapeHtml, starsToEm, stripTags } from "../../shared/rich.ts";
+import { blankStory, storyLabels, titleStars, uid, type Caption, type Story } from "../../shared/schema.ts";
+import { storyStep } from "../../shared/validate.ts";
 import { api, fileUrl, waitJob } from "../api.ts";
-import { Field, Icon, Issues, JobView, Rich, Section, Seg, Text } from "../fields.tsx";
+import { Field, Icon, Issues, JobView, Rich, Section, Seg, StoryTitle, Text, More } from "../fields.tsx";
 import { useEd, type EditorCtx } from "../store.ts";
 import { Head } from "./index.tsx";
 import { TranscriptModal } from "../Autofill.tsx";
@@ -85,7 +85,9 @@ export function StoryEditor({ setIdx, idx }: { setIdx: number; idx: number }) {
   const set = c.storySets[setIdx];
   const s = set?.stories[idx];
   const job = useJob(s?.id || "");
-  const [mode, setMode] = useState<"video" | "placeholder">(s?.video || !s?.placeholder ? "video" : "placeholder");
+  /* A new story opens on the video drop. The placeholder card shows first only once someone has written one. */
+  const wrotePlaceholder = !!s?.placeholder && !/\[[^\]]+\]/.test(`${s.placeholder.visual} ${s.placeholder.audio}`);
+  const [mode, setMode] = useState<"video" | "placeholder">(s?.video || !wrotePlaceholder ? "video" : "placeholder");
   const [busy, setBusy] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);
   const [startAt, setStartAt] = useState(s?.startAt ?? 0);
@@ -97,7 +99,7 @@ export function StoryEditor({ setIdx, idx }: { setIdx: number; idx: number }) {
   const P = `storySets.${setIdx}.stories.${idx}`;
   const edit = (fn: (s: Story) => void, key?: string) => update((d) => fn(d.config.storySets[setIdx].stories[idx]), key ? P + key : undefined);
   const rc = resolveColors(c);
-  const tlen = titleText(s).length;
+  const title = s ? titleStars(s) : "";
   const running = job && (job.status === "running" || job.status === "queued");
   const runner: Runner = { slug, update, toast, env: ed.env, project };
 
@@ -132,7 +134,7 @@ export function StoryEditor({ setIdx, idx }: { setIdx: number; idx: number }) {
     select(storyStep(setIdx, to));
   };
   const remove = () => {
-    if (!confirm(`Delete “${s.ring || "this story"}”? Undo brings it back.`)) return;
+    if (!confirm(`Delete story ${idx + 1}, “${storyLabels(s, idx).label}”? Undo brings it back.`)) return;
     update((x) => { x.config.storySets[setIdx].stories.splice(idx, 1); });
     select(set.stories.length > 1 ? storyStep(setIdx, Math.max(0, idx - 1)) : "cta");
   };
@@ -154,7 +156,7 @@ export function StoryEditor({ setIdx, idx }: { setIdx: number; idx: number }) {
       The video is the clock: the story advances when it ends.
     </Head>
     <div className="ed-body">
-      <Section title="Media" right={<Seg value={mode} onChange={(m) => { setMode(m); if (m === "placeholder" && !s.placeholder) edit((x) => { x.placeholder = { visual: "Video to come", audio: "Voiceover" }; }); }}
+      <Section title="Media" path={P + ".video"} right={<Seg value={mode} onChange={(m) => { setMode(m); if (m === "placeholder" && !s.placeholder) edit((x) => { x.placeholder = { visual: "Video to come", audio: "Voiceover" }; }); }}
         options={[{ value: "video", label: "Video" }, { value: "placeholder", label: "Placeholder" }]} />}>
         {mode === "video" ? <>
           {s.video ? (
@@ -189,13 +191,15 @@ export function StoryEditor({ setIdx, idx }: { setIdx: number; idx: number }) {
           <input ref={file} type="file" accept="video/*,.mov,.mp4,.m4v" hidden onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
           <JobView job={job} />
           {s.source && (
-            <Field label="Start at" hint="Trims the start of the source and re-processes. Use it to skip a slate or a run-up.">
-              <div className="row">
-                <input className="inp" type="number" min={0} step={0.1} style={{ width: 100 }} value={startAt} onChange={(e) => setStartAt(Number(e.target.value))} />
-                <span className="muted">seconds</span>
-                <button className="btn sm" disabled={!!running || startAt === s.startAt} onClick={() => processVideo(runner, s.id, s.source!.file, startAt)}>Re-process</button>
-              </div>
-            </Field>
+            <More id="story-trim" note="Trim the start of the video">
+              <Field label="Start at" hint="Trims the start of the source and re-processes. Use it to skip a slate or a run-up.">
+                <div className="row">
+                  <input className="inp" type="number" min={0} step={0.1} style={{ width: 100 }} value={startAt} onChange={(e) => setStartAt(Number(e.target.value))} />
+                  <span className="muted">seconds</span>
+                  <button className="btn sm" disabled={!!running || startAt === s.startAt} onClick={() => processVideo(runner, s.id, s.source!.file, startAt)}>Re-process</button>
+                </div>
+              </Field>
+            </More>
           )}
           <Issues path={P + ".video"} />
         </> : <>
@@ -209,28 +213,18 @@ export function StoryEditor({ setIdx, idx }: { setIdx: number; idx: number }) {
         </>}
       </Section>
 
-      <Section title="Title card" lede="White lead-in, then the colored words. Keep the whole title under 60 characters."
+      <Section title="Title card" lede="One line from the story, under 60 characters."
         right={<button className="btn sm" onClick={() => setTx(true)}>{Icon.wand}{s.transcript ? "Ideas from the transcript" : "Add a transcript"}</button>}>
-        <Text path={P + ".lead"} label="Lead" hint="Optional. Runs into the colored words." />
-        <Rich path={P + ".name"} label="Colored words" />
-        <Field count={{ n: tlen, warn: 60, max: 80 }} label="Together">
-          <div className="tprev" style={{ ["--p" as any]: rc.primary }}>
-            {s.lead ? s.lead + " " : ""}<span className="nm">{stripTags(s.name)}</span>
-            {s.meta && <small>{s.meta}</small>}
-          </div>
-        </Field>
+        <StoryTitle P={P} />
+        {/* how it reads on the card: white, with the marked words in the client's color */}
+        {title && <div className="tprev" style={{ ["--p" as any]: rc.primary }}>
+          <span dangerouslySetInnerHTML={{ __html: starsToEm(escapeHtml(title)) }} />
+          {s.meta && !/^\[[^\]]*\]$/.test(s.meta.trim()) && <small>{s.meta}</small>}
+        </div>}
         <Text path={P + ".meta"} label="Credit line" hint="Who’s speaking, or the series name." />
       </Section>
 
-      <Section title="Labels">
-        <div className="grid2">
-          <Text path={P + ".ring"} label="Circle" max={12} hint="Under the story circle." />
-          <Text path={P + ".label"} label="Header" warn={28} hint="Next to the mark." />
-        </div>
-        <Text path={P + ".cta"} label="Give sub-line" placeholder={c.cta.subtitle} warn={60} hint="Leave empty to use the shared sub-line. No per-story asks." />
-      </Section>
-
-      <Section title="Captions" lede={s.video ? "Only for clean footage. Leave empty if the video has captions burned in." : "The script, one line at a time."}
+      <Section title="Captions" path={P + ".captions"} lede={s.video ? "Only for clean footage. Leave empty if the video has captions burned in." : "The script, one line at a time."}
         right={<div className="row" style={{ gap: 6 }}>
           <button className="btn sm" onClick={() => setTx(true)}>{Icon.wand}From transcript</button>
           <button className="btn sm" onClick={() => setCaps([...caps, [Math.min(s.dur - 1000, (caps.at(-1)?.[0] ?? 0) + 3500), ""]])}>{Icon.plus}Line</button>
@@ -249,6 +243,14 @@ export function StoryEditor({ setIdx, idx }: { setIdx: number; idx: number }) {
         </div> : <p className="muted" style={{ margin: 0 }}>No captions.</p>}
       </Section>
 
+      <More block id="story-more" note="Circle and header labels, Give sub-line, story set" paths={[P + ".ring", P + ".label", P + ".cta"]}>
+      <Section title="Labels" lede="Both follow the title. Write one here only to say it differently; clear it to follow the title again.">
+        <div className="grid2">
+          <Text path={P + ".ring"} label="Circle" max={12} placeholder={storyLabels({ ...s, ring: "" }, idx).ring} hint="Under the story circle." />
+          <Text path={P + ".label"} label="Header" warn={28} placeholder={storyLabels({ ...s, label: "" }, idx).label} hint="Next to the mark." />
+        </div>
+        <Text path={P + ".cta"} label="Give sub-line" placeholder={c.cta.subtitle} warn={60} hint="Leave empty to use the shared sub-line. No per-story asks." />
+      </Section>
       <Section title="Story set">
         <div className="row">
           <input className="inp" value={set.title} aria-label="Set name" onChange={(e) => update((x) => { x.config.storySets[setIdx].title = e.target.value; }, `set${setIdx}title`)} />
@@ -257,9 +259,15 @@ export function StoryEditor({ setIdx, idx }: { setIdx: number; idx: number }) {
             update((x) => { x.config.storySets.splice(setIdx, 1); }); select(storyStep(0, 0));
           }}>Delete set</button>}
         </div>
-        <small className="muted">{c.storySets.length > 1 ? "With the review toggle on (Publish), reviewers switch sets with ?option=2. Otherwise only the first set ships." : "Add a second set from the rail to review an alternative."}</small>
+        <small className="muted">{c.storySets.length > 1 ? "With the review toggle on (Export, More options), reviewers switch sets with ?option=2. Otherwise only the first set ships." : "A second set is an alternative cut of the stories, for the client to compare."}</small>
+        <div><button className="btn sm" onClick={() => {
+          const n = c.storySets.length;
+          update((x) => { x.config.storySets.push({ id: uid(), title: `Option ${n + 1}`, stories: [blankStory(1), blankStory(2), blankStory(3)] }); });
+          select(storyStep(n, 0));
+        }}>{Icon.plus}Add a story set</button></div>
         {set.stories.length < 6 && <div><button className="btn sm" onClick={() => { update((x) => { x.config.storySets[setIdx].stories.push(blankStory(set.stories.length + 1)); }); select(storyStep(setIdx, set.stories.length)); }}>{Icon.plus}Add a story to this set</button></div>}
       </Section>
+      </More>
     </div>
     {tx && <TranscriptModal setIdx={setIdx} idx={idx} onClose={() => setTx(false)} />}
   </>;

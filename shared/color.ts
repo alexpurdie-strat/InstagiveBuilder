@@ -1,5 +1,5 @@
 /* Color derivation and contrast checks (blueprint §8.1: ask for one primary, derive the rest). */
-import type { Colors, Config } from "./schema.ts";
+import { storyLabels, type Colors, type Config } from "./schema.ts";
 
 export type RGB = [number, number, number];
 
@@ -60,9 +60,13 @@ export function resolveColors(cfg: Config): ResolvedColors {
   return { ...c, onPrimary };
 }
 
-/* A config with its derived colors filled in: what the runtime receives. */
+/* A config with everything derived filled in (colors, and story labels that follow the title): what the runtime receives. */
 export function resolvedConfig(cfg: Config): Config & { brand: Config["brand"] & { colors: ResolvedColors } } {
-  return { ...cfg, brand: { ...cfg.brand, colors: resolveColors(cfg) } };
+  return {
+    ...cfg,
+    brand: { ...cfg.brand, colors: resolveColors(cfg) },
+    storySets: cfg.storySets.map((set) => ({ ...set, stories: set.stories.map((s, i) => { const { ring, label } = storyLabels(s, i); return { ...s, ring, label }; }) })),
+  };
 }
 
 export function rgba(hex: string, a: number) {

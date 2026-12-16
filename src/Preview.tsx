@@ -1,8 +1,7 @@
 /* Live preview: the real runtime in an iframe, fed the unsaved config over postMessage. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { resolvedConfig } from "../shared/color.ts";
-import type { Config, FitIssue, PreviewAt, StepId } from "../shared/schema.ts";
-import { stripTags } from "../shared/rich.ts";
+import { storyLabels, type Config, type FitIssue, type PreviewAt, type StepId } from "../shared/schema.ts";
 import { storyStep } from "../shared/validate.ts";
 import { fileUrl } from "./api.ts";
 import { Icon, Seg } from "./fields.tsx";
@@ -26,8 +25,10 @@ export const QA_SIZES: [number, number][] = [
 ];
 
 const FREEZE_T = 1200;
-export function stepAt(step: StepId, c: Config, lastSet: number): PreviewAt {
+export function stepAt(step: StepId, c: Config, lastSet: number, lastStory = 0): PreviewAt {
   const set = Math.min(lastSet, Math.max(0, c.storySets.length - 1));
+  /* steps that show "a story" stay on the one last worked on */
+  const story = Math.max(0, Math.min(lastStory, (c.storySets[set]?.stories.length || 1) - 1));
   const s = parseStoryStep(step);
   if (s) return { view: "stories", set: s.set, step: s.idx, freeze: true, t: FREEZE_T };
   switch (step) {
@@ -36,16 +37,16 @@ export function stepAt(step: StepId, c: Config, lastSet: number): PreviewAt {
     case "checkout": return { view: "stories", set, step: "checkout" };
     case "thanks": return { view: "stories", set, step: "thanks" };
     case "publish": return { view: "stories", set, step: 0 };
-    default: return { view: "stories", set, step: 0, freeze: true, t: FREEZE_T };
+    default: return { view: "stories", set, step: story, freeze: true, t: FREEZE_T };
   }
 }
 
 type Msg = { type: string; [k: string]: any };
 
 /* One runtime instance at a real CSS size, scaled down to fit */
-export function Frame({ slug, config, at, w, h, scale, onMsg, live = true, title }: {
+export function Frame({ slug, config, at, w, h, scale, onMsg, live = true, title, children }: {
   slug: string; config: Config; at: PreviewAt | null; w: number; h: number; scale: number;
-  onMsg?: (m: Msg, post: (m: Msg) => void) => void; live?: boolean; title?: string;
+  onMsg?: (m: Msg, post: (m: Msg) => void) => void; live?: boolean; title?: string; children?: ReactNode;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const ready = useRef(false);
@@ -72,8 +73,13 @@ export function Frame({ slug, config, at, w, h, scale, onMsg, live = true, title
   useEffect(() => {
     if (firstCfg.current) { firstCfg.current = false; return; }
     if (!ready.current || !live) return;
-    const playingStory = !!at && at.view === "stories" && typeof at.step === "number" && !at.freeze;
-    const t = setTimeout(() => post({ type: "ig:config", config, at: playingStory ? null : at }), 220);
+    /* Read the step when the rebuild goes out, not when the edit happened: an edit that also moves to another
+       step (adding a story set) would otherwise rebuild the page at the step it just left */
+    const t = setTimeout(() => {
+      const now = latest.current.at;
+      const playingStory = !!now && now.view === "stories" && typeof now.step === "number" && !now.freeze;
+      post({ type: "ig:config", config: latest.current.config, at: playingStory ? null : now });
+    }, 220);
     return () => clearTimeout(t);
   }, [config]);
 
@@ -88,6 +94,7 @@ export function Frame({ slug, config, at, w, h, scale, onMsg, live = true, title
     <div className={`device${w < 600 ? " phone" : ""}`} style={{ width: w * scale, height: h * scale }}>
       <iframe ref={ref} title={title || `Preview at ${w}×${h}`} src={`/preview/${encodeURIComponent(slug)}`}
         style={{ width: w, height: h, transform: `scale(${scale})` }} allow="autoplay; fullscreen" />
+      {children}
     </div>
   );
 }
@@ -110,21 +117,27 @@ function describe(at: PreviewAt | null, c: Config): ReactNode {
   const set = c.storySets[at.set];
   if (typeof at.step === "number") {
     const s = set?.stories[at.step];
-    return <><b>{s ? s.ring || `Story ${at.step + 1}` : "Stories"}</b>{c.storySets.length > 1 ? ` · ${set?.title}` : ""}{at.freeze ? ` · held at ${((at.t ?? FREEZE_T) / 1000).toFixed(1)} s` : " · playing"}</>;
+    return <><b>{s ? `Story ${at.step + 1}` : "Stories"}</b>{c.storySets.length > 1 ? ` · ${set?.title}` : ""}{at.freeze ? ` · held at ${((at.t ?? FREEZE_T) / 1000).toFixed(1)} s` : " · playing"}</>;
   }
   return <b>{{ donate: "Gift page", checkout: "Checkout", thanks: "Thank-you" }[at.step]}</b>;
 }
 
 export function Preview() {
-  const { project, slug, step, select, toast, patchQuiet } = useEd();
+  const { project, slug, step, select, reveal, toast, patchQuiet } = useEd();
   const config = useMemo(() => resolvedConfig(project.config) as Config, [project.config]);
   const [mode, setMode] = useState<"single" | "journey" | "qa">("single");
   const [dev, setDev] = useState<DeviceId>("phone");
   const [playing, setPlaying] = useState(false);
-  const lastSet = useRef(0);
+  const lastSet = useRef(0), lastStory = useRef(0);
   const ss = parseStoryStep(step);
-  if (ss) lastSet.current = ss.set;
-  const base = stepAt(step, project.config, lastSet.current);
+  if (ss) { lastSet.current = ss.set; lastStory.current = ss.idx; }
+  const base = stepAt(step, project.config, lastSet.current, lastStory.current);
+  /* Click to edit: a click on something in the preview goes to its field. Off, the page works as a donor's would. */
+  const [edit, setEdit] = useState(() => { try { return sessionStorage.getItem("ig.clickedit") !== "0"; } catch { return true; } });
+  useEffect(() => {
+    try { sessionStorage.setItem("ig.clickedit", edit ? "1" : "0"); } catch { /* private mode */ }
+    postRef.current?.({ type: "ig:edit", on: edit });
+  }, [edit]);
   const at: PreviewAt = playing && base.freeze ? { ...base, freeze: false } : base;
   useEffect(() => { setPlaying(false); }, [step]);
   const [live, setLive] = useState<PreviewAt | null>(null);
@@ -135,6 +148,8 @@ export function Preview() {
 
   const onMsg = (m: Msg, post: (m: Msg) => void) => {
     postRef.current = post;
+    if (m.type === "ig:ready") post({ type: "ig:edit", on: edit });
+    else if (m.type === "ig:edit-at" && typeof m.path === "string") reveal(m.path);
     if (m.type === "ig:state") setLive(m.at);
     else if (m.type === "ig:handoff") toast(`Checkout hands off to ${m.url}`);
     else if (m.type === "ig:set" && typeof m.set === "number") select(storyStep(m.set, 0));
@@ -150,9 +165,10 @@ export function Preview() {
         ]} />
         {mode === "single" && <>
           <Seg value={dev} onChange={setDev} options={DEVICES.map((d) => ({ value: d.id, label: "", icon: d.icon, title: `${d.label} ${d.w}×${d.h}` }))} />
+          <button className="btn sm icon pv-edit" aria-pressed={edit} aria-label="Click to edit" title={edit ? "Click to edit is on: a click in the preview goes to that field. Turn it off to use the page as a donor would." : "Click to edit is off. Turn it on to click something in the preview and go to its field."} onClick={() => setEdit((v) => !v)}>{Icon.pointer}</button>
           <span className="pv-at">{describe(live && !at.freeze ? live : at, project.config)}</span>
           <span className="spacer" />
-          {base.freeze && <button className="btn sm" onClick={() => setPlaying((p) => !p)}>{playing ? Icon.pause : Icon.play}{playing ? "Hold" : "Play"}</button>}
+          {base.freeze && <button className={`btn sm${playing ? "" : " primary"}`} onClick={() => setPlaying((p) => !p)}>{playing ? Icon.pause : Icon.play}{playing ? "Hold" : "Play"}</button>}
           {base.view === "mailer" && <button className="btn sm" onClick={() => postRef.current?.({ type: "ig:intro" })}>{Icon.refresh}Replay intro</button>}
         </>}
       </div>
@@ -160,7 +176,10 @@ export function Preview() {
         {mode === "single" && (
           <div className="pv-center">
             <div style={{ position: "relative" }}>
-              <Frame slug={slug} config={config} at={at} w={device.w} h={device.h} scale={Math.max(0.1, scale)} onMsg={onMsg} />
+              <Frame slug={slug} config={config} at={at} w={device.w} h={device.h} scale={Math.max(0.1, scale)} onMsg={onMsg}>
+                {/* A story is held on one frame for editing. With click to edit off, the whole phone is the play button. */}
+                {base.freeze && !playing && <button className={`pv-play${edit ? " spot" : ""}`} onClick={() => setPlaying(true)} aria-label="Play this story" title="Play this story"><span>{Icon.play}</span></button>}
+              </Frame>
               <div className="device-cap">{device.label} · {device.w}×{device.h}{scale < 1 ? ` · ${Math.round(scale * 100)}%` : ""}</div>
             </div>
           </div>
@@ -187,7 +206,7 @@ function Journey({ config }: { config: Config }) {
       <small className="muted mono" style={{ wordBreak: "break-all" }}>{c.build.baseUrl}</small>
     </div>,
   });
-  c.storySets[set]?.stories.forEach((s, i) => cards.push({ id: storyStep(set, i), label: <>{i + 1}. {s.ring || stripTags(s.name)}</>, at: { view: "stories", set, step: i, freeze: true, t: FREEZE_T } }));
+  c.storySets[set]?.stories.forEach((s, i) => cards.push({ id: storyStep(set, i), label: <>{i + 1}. {storyLabels(s, i).label}</>, at: { view: "stories", set, step: i, freeze: true, t: FREEZE_T } }));
   cards.push({ id: "donate", label: "Give", at: { view: "stories", set, step: "donate" } });
   cards.push({ id: "checkout", label: c.payment.mode === "redirect" ? "Hand-off" : "Checkout", at: { view: "stories", set, step: "checkout" } });
   cards.push({ id: "thanks", label: "Thank-you", at: { view: "stories", set, step: "thanks" } });

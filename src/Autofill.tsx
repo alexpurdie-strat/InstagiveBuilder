@@ -1,16 +1,17 @@
 /* Autofill: start a campaign from what the client already has. The website gives the brand basics, the print PDF
    gives the copy, amounts and appeal code, and the story files give titles, credits and captions.
-   Nothing is written without review here, and every value applied stays tagged in its editor until someone checks it. */
+   Nothing is written without review here, and every value applied is counted as unchecked until someone edits it
+   or accepts the list. */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { PdfPage, PdfResult, SiteLogo, SiteScan } from "../shared/api.ts";
 import { contrast } from "../shared/color.ts";
 import {
-  altFromText, guessPieceName, paragraphs, parseTranscript, prettyName, ringLabel, scanMailer, titleIdeas, type MailerFindings,
+  altFromText, guessOrg, guessPieceName, paragraphs, parseTranscript, scanMailer, titleIdeas, type MailerFindings,
 } from "../shared/extract.ts";
-import { blankConfig, blankStory, type Config, type FilledMarks, type Project, type QrSpot, type Story } from "../shared/schema.ts";
+import { blankConfig, blankStory, type AssetInfo, type Config, type FilledMarks, type Project, type QrSpot, type Story } from "../shared/schema.ts";
 import { api, fileUrl, waitJob } from "./api.ts";
 import { Icon, JobView, Modal } from "./fields.tsx";
-import { getIn, useEd } from "./store.ts";
+import { getIn, setIn, useEd } from "./store.ts";
 import { autoArrange, newPiece } from "./editors/Mailer.tsx";
 import { processVideo, transcribeStory } from "./editors/Story.tsx";
 
@@ -51,16 +52,17 @@ function useApply(from: From) {
       d.filled = { ...(d.filled || {}) };
       for (const r of on) { r.apply(d.config); for (const p of r.paths) d.filled[p] = from; }
     });
-    toast(`${on.length} ${on.length === 1 ? "value" : "values"} filled from the ${from}. Each is tagged until someone checks it.`);
+    toast(`${on.length} ${on.length === 1 ? "value" : "values"} filled from the ${from}.`);
     return on.length;
   };
 }
 const replaces = (p: Project, path: string) => {
   if (isUnset(p, path)) return undefined;
+  if (fromPrint(p, path)) return "the one read off the print art";
   const v = getIn(p.config, path);
   return typeof v === "string" ? v.replace(/<[^>]+>/g, "").slice(0, 60) : Array.isArray(v) ? v.join(", ").slice(0, 60) : String(v);
 };
-const defaultsOff = (p: Project, rows: Row[]) => Object.fromEntries(rows.map((r) => [r.key, !r.paths.some((x) => isUnset(p, x))]));
+const defaultsOff = (p: Project, rows: Row[]) => Object.fromEntries(rows.map((r) => [r.key, !r.paths.some((x) => isUnset(p, x) || fromPrint(p, x))]));
 
 /* ---------- website ---------- */
 
@@ -71,7 +73,6 @@ function WebsiteTab({ startUrl, done }: { startUrl?: string; done: () => void })
   const { project, slug } = useEd();
   const c = project.config;
   const [url, setUrl] = useState(startUrl || (/example\./.test(c.org.siteUrl) ? "" : c.org.siteUrl));
-  const [html, setHtml] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [scan, setScan] = useState<SiteScan | null>(null);
@@ -80,11 +81,11 @@ function WebsiteTab({ startUrl, done }: { startUrl?: string; done: () => void })
   const [off, setOff] = useState<Record<string, boolean>>({});
   const apply = useApply("website");
 
-  const go = async (source?: string) => {
+  const go = async () => {
     if (!url.trim()) return;
     setBusy(true); setErr(null);
     try {
-      const r = await api.scanSite(slug, { url: url.trim(), html: source });
+      const r = await api.scanSite(slug, { url: url.trim() });
       setScan(r);
       setRoles(Object.fromEntries(r.logos.map((l) => [l.file, l.suggest])));
       setPrimary(r.colors[0]?.hex ?? null);
@@ -151,11 +152,7 @@ function WebsiteTab({ startUrl, done }: { startUrl?: string; done: () => void })
       <button className="btn primary" disabled={busy || !url.trim()} onClick={() => go()}>{busy ? "Reading the site…" : scan ? "Scan again" : "Scan the site"}</button>
     </div>
     {err && <div className="issue error">{Icon.warn}<span>{err}</span></div>}
-    {scan?.blocked && <>
-      <div className="issue warn">{Icon.warn}<span>{scan.blocked}</span></div>
-      <textarea className="inp mono" rows={6} placeholder="Paste the page source here" value={html} onChange={(e) => setHtml(e.target.value)} />
-      <div><button className="btn" disabled={!html.trim() || busy} onClick={() => go(html)}>Scan the pasted source</button></div>
-    </>}
+    {scan?.blocked && <div className="issue warn">{Icon.warn}<span>{scan.blocked}</span></div>}
     {scan && !scan.blocked && <>
       {scan.logos.length > 0 && <>
         <h4 className="af-h">Logos found</h4>
@@ -249,14 +246,63 @@ export async function addPdfPages(ed: ReturnType<typeof useEd>, pages: PdfPage[]
 
 type Ed = ReturnType<typeof useEd>;
 
-/* Upload a print PDF, split it into page images with their printed text, and add every page to the desk */
-export async function importMailerPdf(ed: Ed, file: File, onJob: (j: any) => void): Promise<PdfPage[]> {
+/* Upload a print PDF, split it into page images with their printed text, and add every page to the desk.
+   `source` is the uploaded PDF, for reading the brand off it. */
+export async function importMailerPdf(ed: Ed, file: File, onJob: (j: any) => void): Promise<{ pages: PdfPage[]; source: string }> {
   onJob({ steps: [{ label: "Uploading", status: "running" }], progress: 0, status: "running" });
   const { asset } = await api.upload(ed.slug, file, "uploads");
   const r = await api.pdf(ed.slug, { source: asset.path });
   const fin = await waitJob<PdfResult>(r.job.id, onJob);
   await addPdfPages(ed, fin.result!.pages);
-  return fin.result!.pages;
+  return { pages: fin.result!.pages, source: asset.path };
+}
+
+/* ---------- brand from the files ---------- */
+
+const LOGO = /\.(png|svg|jpe?g|webp)$/i;
+export const isLogoFile = (f: File) => LOGO.test(f.name) || (f.type.startsWith("image/") && !/gif|heic|tiff/i.test(f.type));
+/* A logo cropped from the print art, or a color read off it: a guess, so a logo file or the website replaces it */
+export const fromPrint = (p: Project, path: string) =>
+  path.startsWith("brand.") && (p.filled?.[path] === "mailer" || String(getIn(p.config, path) || "").startsWith("uploads/print/"));
+const open = (p: Project, path: string) => isUnset(p, path) || fromPrint(p, path);
+const holdsWhite = (hex: string) => contrast(hex, "#ffffff") >= 3;
+
+/* The logo and main color, read off the print art. They fill only what's still empty. */
+export async function brandFromPdf(ed: Ed, source: string, org?: string | null): Promise<string[]> {
+  const b = await api.pdfBrand(ed.slug, { source, org: org || undefined });
+  const got: string[] = [];
+  if (b.logo) ed.patchQuiet((p) => { p.assets[b.logo!.asset.path] = b.logo!.asset; });
+  if (!b.logo && !b.primary) return got;
+  ed.update((d) => {
+    d.filled = { ...(d.filled || {}) };
+    if (b.logo && isUnset(d, "brand.logoColor")) { d.config.brand.logoColor = b.logo.file; d.filled["brand.logoColor"] = "mailer"; got.push("logo"); }
+    if (b.primary && isUnset(d, "brand.colors.primary")) { d.config.brand.colors.primary = b.primary; d.filled["brand.colors.primary"] = "mailer"; got.push("main color"); }
+  });
+  return got;
+}
+
+const SLOT: Record<string, [path: string, label: string]> = {
+  logoColor: ["brand.logoColor", "color logo"], mark: ["brand.mark", "compact mark"], logoWhite: ["brand.logoWhite", "white logo"],
+};
+/* Logo files dropped with the campaign's files: each goes to the slot it fits (color logo, compact mark, white
+   logo), and the color logo's own color becomes the main color. They replace anything guessed from the print. */
+export async function addLogoFiles(ed: Ed, files: File[]): Promise<string[]> {
+  const up: AssetInfo[] = [];
+  for (const f of files) up.push((await api.upload(ed.slug, f, "assets/brand")).asset);
+  ed.patchQuiet((p) => { for (const a of up) p.assets[a.path] = a; });
+  const { logos } = await api.logoInfo(ed.slug, up.map((a) => a.path));
+  const got: string[] = [];
+  ed.update((d) => {
+    d.filled = { ...(d.filled || {}) };
+    for (const l of logos) {
+      const slot = l.suggest && SLOT[l.suggest];
+      if (!slot || !open(d, slot[0])) continue;
+      setIn(d.config, slot[0], l.file); d.filled[slot[0]] = "logo file"; got.push(slot[1]);
+      const color = l.suggest === "logoColor" ? l.colors.find(holdsWhite) : undefined;
+      if (color && open(d, "brand.colors.primary")) { d.config.brand.colors.primary = color; d.filled["brand.colors.primary"] = "logo file"; got.push("main color"); }
+    }
+  });
+  return got;
 }
 
 /* What the mailer's copy can fill in. pick chooses among headline, body and appeal-code candidates. */
@@ -333,7 +379,8 @@ function MailerTab({ done }: { done: () => void }) {
     try {
       const got = await importMailerPdf(ed, file, setJob);
       setJob(null);
-      setPages(got);
+      setPages(got.pages);
+      brandFromPdf(ed, got.source, guessOrg(got.pages.map((p) => p.text))).then((b) => { if (b.length) ed.toast(`The ${b.join(" and ")} came from the print art. Check ${b.length > 1 ? "them" : "it"} on the Details page.`); }).catch(() => {});
     } catch (e: any) { setJob((j: any) => ({ ...(j || {}), status: "error", steps: j?.steps || [], error: e.message })); }
   };
 
@@ -411,9 +458,7 @@ export async function addStoryFiles(ed: Ed, files: File[], setIdx = 0, onStatus?
       let i = p.idx;
       if (i == null) { stories.push({ ...blankStory(stories.length + 1) }); i = stories.length - 1; }
       const s = stories[i], P = `storySets.${setIdx}.stories.${i}`;
-      const name = prettyName((p.video || p.script)!.name);
-      if (isPlaceholderText(s.label)) { s.label = name.slice(0, 28); marks.push([P + ".label", "file name"]); }
-      if (isPlaceholderText(s.ring)) { s.ring = ringLabel(name); marks.push([P + ".ring", "file name"]); }
+      /* The circle and header labels aren't filled here: they follow the title (storyLabels) */
       const raw = parsed[n];
       if (raw) {
         const t = parseTranscript(raw, { durMs: p.video ? undefined : s.dur, titleMs: s.lead && !isPlaceholderText(s.lead) ? 5200 : 4200 });
@@ -466,7 +511,7 @@ function StoriesTab({ done }: { done: () => void }) {
 
   const run = async () => {
     const r = await addStoryFiles(ed, files, setIdx, setBusy);
-    toast(r.videos ? `${r.videos} ${r.videos === 1 ? "video is" : "videos are"} processing. Titles and credits from the transcripts are tagged for a check.` : "Transcripts added. Titles and credits are tagged for a check.");
+    toast(r.videos ? `${r.videos} ${r.videos === 1 ? "video is" : "videos are"} processing. Titles and credits came from the transcripts.` : "Transcripts added. Titles and credits came from them.");
     done();
   };
 
@@ -583,7 +628,7 @@ export function AutofillModal({ tab: first = "website", startUrl, onClose }: { t
   ];
   return (
     <Modal title="Autofill" onClose={onClose}>
-      <p className="muted" style={{ margin: 0 }}>Start from what the client already has. Nothing is applied until you review it, and every filled value stays tagged in its editor until someone checks it against the client’s materials.</p>
+      <p className="muted" style={{ margin: 0 }}>Start from what the client already has. Nothing is applied until you review it here, and you can change any of it afterwards.</p>
       <div className="af-tabs" role="tablist">
         {tabs.map(([id, label, sub]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}><b>{label}</b><small>{sub}</small></button>

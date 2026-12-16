@@ -1,6 +1,6 @@
 /* Website scan for autofill: the client's name, logos, brand colors, typefaces and key links, read from their
    public homepage and its stylesheets. Plain requests with an honest client name; a site that refuses them is
-   reported as blocked, and staff can paste the page source instead. Nothing is applied here: the builder shows
+   reported as blocked and left alone, and staff set the brand by hand. Nothing is applied here: the builder shows
    every finding for review. */
 import fs from "node:fs";
 import path from "node:path";
@@ -185,6 +185,40 @@ async function rasterStats(file: string): Promise<{ light: boolean; solid: boole
   }
 }
 
+/* ---------- logo files someone dropped ---------- */
+
+/* POST /api/projects/:slug/logo-info { paths }: what each uploaded logo file is (wide or square, a white version,
+   its colors) and which of the three logo slots it fits, by the same rules as the site scan. The file name
+   breaks ties: "white", "reversed" or "knockout" is the white logo; "mark", "icon" or "symbol" is the mark. */
+export async function logoInfo(slug: string, body: any): Promise<{ logos: SiteLogo[] }> {
+  const paths: string[] = (Array.isArray(body?.paths) ? body.paths : []).filter((p: unknown) => typeof p === "string").slice(0, 12);
+  const logos: SiteLogo[] = [];
+  for (const rel of paths) {
+    try {
+      const asset = await registerAsset(slug, rel);
+      const file = path.join(projectDir(slug), asset.path);
+      const w = asset.w || 0, h = asset.h || 0;
+      let light = false, solid = false, cols: RGB[] = [];
+      if (/\.svg$/i.test(file)) { const s = svgColors(await fs.promises.readFile(file, "utf8")); light = s.light; cols = s.colors.filter(brandable); }
+      else { const s = await rasterStats(file); if (s) { light = s.light; solid = s.solid; cols = s.colors; } }
+      logos.push({ file: asset.path, w, h, from: path.basename(file), shape: w && h && w / h >= 1.6 ? "wide" : "square", light, solid,
+        colors: [...new Set(cols.map(toHex))].slice(0, 4), suggest: null });
+    } catch { /* not a readable image: skip it */ }
+  }
+  const take = (role: SiteLogo["suggest"], test: (l: SiteLogo) => boolean) => {
+    if (logos.some((l) => l.suggest === role)) return;
+    const hit = logos.find((l) => !l.suggest && test(l));
+    if (hit) hit.suggest = role;
+  };
+  const named = (l: SiteLogo, re: RegExp) => re.test(l.from.replace(/\.[a-z0-9]+$/i, ""));
+  take("logoWhite", (l) => l.light || named(l, /white|revers|knock|(^|[-_ ])(ko|wht)([-_ ]|$)/i));
+  take("mark", (l) => !l.light && named(l, /(^|[-_ ])(mark|icon|symbol|badge|favicon)([-_ ]|$)/i));
+  take("logoColor", (l) => !l.light && l.shape === "wide");
+  take("logoColor", (l) => !l.light);
+  take("mark", (l) => !l.light && l.shape === "square");
+  return { logos };
+}
+
 /* ---------- the scan ---------- */
 
 export async function scanSite(slug: string, body: ScanSiteReq): Promise<SiteScan> {
@@ -196,21 +230,24 @@ export async function scanSite(slug: string, body: ScanSiteReq): Promise<SiteSca
   const notes: string[] = [];
   const out: SiteScan = { url: start, blocked: null, name: null, shortName: null, logos: [], colors: [], fonts: { body: null, title: null, found: [] }, links: [], notes };
 
-  let html = typeof body.html === "string" && body.html.trim() ? body.html : "";
-  if (!html) {
-    try {
-      const r = await get(start, "text/html,application/xhtml+xml", 6_000_000, 12000);
-      out.url = r.url;
-      html = r.buf.toString("utf8");
-      const challenge = /cf-browser-verification|challenge-platform|cf_chl_|Just a moment\.\.\.|Attention Required!|Access Denied|captcha-delivery|px-captcha|Request unsuccessful\. Incapsula/i.test(html);
-      if (r.status >= 400 || (challenge && html.length < 60000)) {
-        out.blocked = `${new URL(r.url).host} turned away an automated request (HTTP ${r.status}${challenge ? ", bot check" : ""}). Open the site in your browser, view its page source, copy all of it and paste it below.`;
-        return out;
-      }
-    } catch (e: any) {
-      out.blocked = `Couldn't reach ${new URL(start).host} (${e.message}). Check the address, or paste the page source below.`;
+  let html = "";
+  try {
+    const r = await get(start, "text/html,application/xhtml+xml", 6_000_000, 12000);
+    out.url = r.url;
+    html = r.buf.toString("utf8");
+    const site = new URL(r.url).host;
+    const challenge = /cf-browser-verification|challenge-platform|cf_chl_|Just a moment\.\.\.|Attention Required!|Access Denied|captcha-delivery|px-captcha|Request unsuccessful\. Incapsula/i.test(html) && html.length < 60000;
+    if (challenge || [401, 403, 429].includes(r.status)) {
+      out.blocked = `${site} blocks automated visits, so Instagive can’t read it. Add the client’s logos and colors in the Client brand step.`;
       return out;
     }
+    if (r.status >= 400) {
+      out.blocked = `${site} answered with an error (HTTP ${r.status}). Check the address and scan again.`;
+      return out;
+    }
+  } catch (e: any) {
+    out.blocked = `Couldn’t reach ${new URL(start).host} (${e.message}). Check the address and scan again.`;
+    return out;
   }
   const base = out.url;
   const host = new URL(base).hostname.replace(/^www\./, "");

@@ -1,9 +1,9 @@
 /* The printed mailer: pieces laid on a desk at true size, in reading order, with the QR hotspots. */
-import { useRef, useState, type PointerEvent as RPE } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPE } from "react";
 import type { PdfPage, PdfResult } from "../../shared/api.ts";
 import { uid, type Piece, type QrSpot } from "../../shared/schema.ts";
 import { api, fileUrl, waitJob } from "../api.ts";
-import { ColorField, Field, Icon, Issues, JobView, Modal, Num, Section, Text, Toggle } from "../fields.tsx";
+import { ColorField, Field, Icon, Issues, JobView, Modal, Num, REVEAL, Section, Text, Toggle, More } from "../fields.tsx";
 import { useEd } from "../store.ts";
 import { Head } from "./index.tsx";
 import { addPdfPages } from "../Autofill.tsx";
@@ -44,6 +44,16 @@ export function MailerEditor() {
   const artIn = useRef<HTMLInputElement>(null);
   const replaceIn = useRef<HTMLInputElement>(null);
   const si = m.pieces.findIndex((p) => p.id === sel);
+  /* a piece clicked in the preview is the one selected here */
+  useEffect(() => {
+    const on = (e: Event) => {
+      const hit = /^mailer\.pieces\.(\d+)/.exec((e as CustomEvent<string>).detail);
+      const p = hit && project.config.mailer.pieces[Number(hit[1])];
+      if (p) setSel(p.id);
+    };
+    addEventListener(REVEAL, on);
+    return () => removeEventListener(REVEAL, on);
+  }, [project.config.mailer.pieces]);
   const piece = si >= 0 ? m.pieces[si] : null;
   const P = `mailer.pieces.${si}`;
 
@@ -111,14 +121,16 @@ export function MailerEditor() {
         {!m.enabled && <p className="muted" style={{ margin: 0 }}>Off: the page opens straight on the stories.</p>}
         {m.enabled && <>
           <Text path="mailer.title" label="Title" hint="The lockup above the pieces." />
-          <div className="grid2">
-            <Text path="mailer.scanNote" label="Scan note" hint="Handwritten, next to the QR code." />
-            <ColorField path="mailer.scanNoteColor" label="Note color" />
-          </div>
-          <div className="grid2">
-            <Text path="mailer.openLabel" label="Open button" />
-            <Toggle path="mailer.splash" label="Logo splash" desc="The white logo on the primary color while the pieces load." />
-          </div>
+          <More id="mailer-view" note="Scan note, open button, logo splash" paths={["mailer.scanNote", "mailer.scanNoteColor", "mailer.openLabel", "mailer.splash"]}>
+            <div className="grid2">
+              <Text path="mailer.scanNote" label="Scan note" hint="Handwritten, next to the QR code." />
+              <ColorField path="mailer.scanNoteColor" label="Note color" />
+            </div>
+            <div className="grid2">
+              <Text path="mailer.openLabel" label="Open button" />
+              <Toggle path="mailer.splash" label="Logo splash" desc="The client’s logo while the pieces load: the white logo on the primary color, or the color logo on white." />
+            </div>
+          </More>
         </>}
       </Section>
 
@@ -153,11 +165,13 @@ export function MailerEditor() {
           <Toggle label="Inch grid" checked={grid} onChange={setGrid} />
           <button className="btn sm" disabled={!m.pieces.length} onClick={() => update((d) => autoArrange(d.config.mailer.pieces, W, H))}>Auto-arrange</button>
         </div>
-        <div className="grid3">
-          <Num path="mailer.desk.width" label="Desk width" step={0.1} suffix="in" />
-          <Num path="mailer.desk.height" label="Desk height" step={0.1} suffix="in" />
-          <Num path="mailer.desk.pieceScale" label="Piece scale" step={0.01} />
-        </div>
+        <More id="mailer-desk" note="Desk size, piece scale" paths={["mailer.desk"]}>
+          <div className="grid3">
+            <Num path="mailer.desk.width" label="Desk width" step={0.1} suffix="in" />
+            <Num path="mailer.desk.height" label="Desk height" step={0.1} suffix="in" />
+            <Num path="mailer.desk.pieceScale" label="Piece scale" step={0.01} />
+          </div>
+        </More>
       </Section>}
 
       {m.enabled && m.pieces.length > 0 && <Section title="Pieces">
@@ -174,35 +188,13 @@ export function MailerEditor() {
         </div>
       </Section>}
 
-      {m.enabled && piece && <Section title={piece.name || "Piece"} right={<div className="row" style={{ gap: 2 }}>
+      {m.enabled && piece && <Section title={piece.name || "Piece"} path={`mailer.pieces.${si}`} right={<div className="row" style={{ gap: 2 }}>
         <button className="btn sm icon ghost" aria-label="Earlier in reading order" disabled={!si} onClick={() => movePiece(-1)}>{Icon.up}</button>
         <button className="btn sm icon ghost" aria-label="Later in reading order" disabled={si === m.pieces.length - 1} onClick={() => movePiece(1)}>{Icon.down}</button>
         <button className="btn sm icon ghost danger" aria-label="Delete piece" onClick={() => { update((d) => { d.config.mailer.pieces.splice(si, 1); }); setSel(null); }}>{Icon.trash}</button>
       </div>}>
         <Text path={P + ".name"} label="Name" hint="Shown as the caption: “Name · size”." />
         <Text path={P + ".alt"} label="Alt text" multiline rows={3} hint="Describe the printed copy, as a reader would hear it." />
-        <div className="grid2">
-          <Num path={P + ".w"} label="Width" step={0.01} suffix="in" />
-          <Num path={P + ".h"} label="Height" step={0.01} suffix="in" />
-        </div>
-        <div className="grid3">
-          <Num path={P + ".x"} label="X" step={0.1} suffix="in" />
-          <Num path={P + ".y"} label="Y" step={0.1} suffix="in" />
-          <Num path={P + ".z"} label="Layer" />
-        </div>
-        <div className="grid3">
-          <Num path={P + ".rot"} label="Tilt" step={0.1} suffix="°" />
-          <Num path={P + ".rotMobile"} label="Phone tilt" step={0.1} suffix="°" />
-          <Num path={P + ".zoomWidth"} label="Zoom width" step={10} suffix="px" />
-        </div>
-        <div className="grid2">
-          <Field label="Lay-down group" hint="Groups land one after another.">
-            <select className="sel" value={piece.group} onChange={(e) => update((d) => { d.config.mailer.pieces[si].group = Number(e.target.value); })}>
-              {GROUPS.map((g, i) => <option key={i} value={i}>{g}</option>)}
-            </select>
-          </Field>
-          <Num path={P + ".order"} label="Order in group" hint="+90 ms each." />
-        </div>
         <Field label="QR hotspot" hint="Mark where the code is printed; tapping it opens the stories.">
           <div className="row">
             <button className="btn sm" onClick={() => setQrFor(si)}>{Icon.qr}{piece.qr ? "Adjust hotspot" : "Mark the QR code"}</button>
@@ -214,6 +206,31 @@ export function MailerEditor() {
           <button className="btn sm" onClick={() => replaceIn.current?.click()}>{Icon.upload}Replace art</button>
           <span className="muted">{piece.pxW}×{piece.pxH}px{piece.imgSource ? " · QR placed" : ""}</span>
         </div>
+        <More id="mailer-piece" note="Size, position, tilt, lay-down order"
+          paths={["w", "h", "x", "y", "z", "rot", "rotMobile", "zoomWidth", "group", "order"].map((k) => P + "." + k)}>
+          <div className="grid2">
+            <Num path={P + ".w"} label="Width" step={0.01} suffix="in" />
+            <Num path={P + ".h"} label="Height" step={0.01} suffix="in" />
+          </div>
+          <div className="grid3">
+            <Num path={P + ".x"} label="X" step={0.1} suffix="in" />
+            <Num path={P + ".y"} label="Y" step={0.1} suffix="in" />
+            <Num path={P + ".z"} label="Layer" />
+          </div>
+          <div className="grid3">
+            <Num path={P + ".rot"} label="Tilt" step={0.1} suffix="°" />
+            <Num path={P + ".rotMobile"} label="Phone tilt" step={0.1} suffix="°" />
+            <Num path={P + ".zoomWidth"} label="Zoom width" step={10} suffix="px" />
+          </div>
+          <div className="grid2">
+            <Field label="Lay-down group" hint="Groups land one after another.">
+              <select className="sel" value={piece.group} onChange={(e) => update((d) => { d.config.mailer.pieces[si].group = Number(e.target.value); })}>
+                {GROUPS.map((g, i) => <option key={i} value={i}>{g}</option>)}
+              </select>
+            </Field>
+            <Num path={P + ".order"} label="Order in group" hint="+90 ms each." />
+          </div>
+        </More>
       </Section>}
     </div>
 

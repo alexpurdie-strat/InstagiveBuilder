@@ -11,7 +11,7 @@ import { normalizeConfig } from "../shared/schema.ts";
 import type { Config, ExportInfo, Project } from "../shared/schema.ts";
 import type { Job } from "../shared/api.ts";
 import { fontsHref } from "../shared/fonts.ts";
-import { countBy, titleText, validate } from "../shared/validate.ts";
+import { countBy, plainMsg, stepName, titleText, validate, type Issue } from "../shared/validate.ts";
 import { stripTags } from "../shared/rich.ts";
 
 const S_COLLECT = "Collect assets";
@@ -232,10 +232,13 @@ function readme(project: Project, extra: { missing: string[]; fontNote: string }
   const n = countBy(issues);
   L.push("## Validation", "");
   L.push(`${n.error} error${n.error === 1 ? "" : "s"}, ${n.warn} warning${n.warn === 1 ? "" : "s"}, ${n.info} note${n.info === 1 ? "" : "s"}.`, "");
-  for (const i of issues.filter((x) => x.level === "error")) L.push(`- Error: ${i.msg}`);
-  for (const i of issues.filter((x) => x.level === "warn")) L.push(`- Warning: ${i.msg}`);
+  /* Each line names its step: several messages only make sense with it ("Replace the placeholder copy in the body") */
+  const line = (kind: string, i: Issue) => `- ${kind}, ${i.step === "publish" ? "fit check" : stepName(i.step)}: ${plainMsg(i)}`;
+  for (const i of issues.filter((x) => x.level === "error")) L.push(line("Error", i));
+  for (const i of issues.filter((x) => x.level === "warn")) L.push(line("Warning", i));
+  for (const i of issues.filter((x) => x.level === "info")) L.push(line("Note", i));
   if (extra.missing.length) for (const m of extra.missing) L.push(`- Missing file: \`${m}\` is referenced by the config but isn't in the project.`);
-  if (n.error || n.warn || extra.missing.length) L.push("");
+  if (issues.length || extra.missing.length) L.push("");
 
   L.push("## QA matrix", "");
   if (!project.qa || !project.qa.results.length) {

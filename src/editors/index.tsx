@@ -1,29 +1,86 @@
-/* Step editors. Each one edits a slice of the config; the preview follows the selected step. */
-import type { ReactNode } from "react";
+/* The editor column. The rail's five stages are one page each, built from the step editors below; each step
+   editor edits a slice of the config, and the preview follows the step being worked on. */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ClientSummary } from "../../shared/api.ts";
+import { sameName } from "../../shared/client.ts";
 import { contrast, resolveColors } from "../../shared/color.ts";
 import { BODY_FONTS, HAND_FONTS, TITLE_FONTS } from "../../shared/fonts.ts";
-import { Icon, AssetField, ColorField, Field, Issues, LinkList, Num, Rich, Section, Select, Seg, Text, Toggle, useBind } from "../fields.tsx";
+import { STAGES, stageOf, type StageId, type StepId } from "../../shared/schema.ts";
+import { storyStep } from "../../shared/validate.ts";
+import { Icon, AssetField, ColorField, Field, Issues, LinkList, More, Num, Rich, Section, Select, Seg, Text, Toggle, useBind } from "../fields.tsx";
 import { parseStoryStep } from "../JourneyRail.tsx";
-import { useEd } from "../store.ts";
+import { api } from "../api.ts";
+import { Ctx, nav, useEd } from "../store.ts";
 import { MailerEditor } from "./Mailer.tsx";
-import { PublishEditor } from "./Publish.tsx";
+import { ChecksEditor, ExportEditor } from "./Publish.tsx";
 import { QrEditor } from "./Qr.tsx";
 import { StoryEditor } from "./Story.tsx";
+import { StoryTabs } from "./StoryTabs.tsx";
 
 export function Head({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return <div className="ed-head"><h2>{title}</h2>{children && <p>{children}</p>}</div>;
 }
 
+/* One part of a stage's page. Inside it `step` is the part's own step, so its header counts its own autofilled
+   values. Working in a part moves the preview to what that part edits, without scrolling the page. */
+function Part({ id, anchor = true, children }: { id: StepId; anchor?: boolean; children: ReactNode }) {
+  const ctx = useEd();
+  const own = useMemo(() => ({ ...ctx, step: id }), [ctx, id]);
+  const here = () => { if (ctx.step !== id) ctx.select(id, true); };
+  return (
+    <section className="part" data-part={anchor ? id : undefined} onFocusCapture={here} onPointerDownCapture={here}>
+      <Ctx.Provider value={own}>{children}</Ctx.Provider>
+    </section>
+  );
+}
+
+/* The editor column: the whole page of the stage the current step belongs to (see STAGES) */
 export function Editor() {
-  const { step } = useEd();
+  const { step, project, select } = useEd();
+  const stage = stageOf(step);
   const s = parseStoryStep(step);
+  const box = useRef<HTMLElement>(null);
+  const was = useRef<StageId | null>(null);
+
+  /* The story being edited can go away under it (an undo, a delete in another tab): move to the nearest one left */
+  const sets = project.config.storySets;
+  const gone = !!s && !sets[s.set]?.stories[s.idx];
+  useEffect(() => {
+    if (!s || !gone || !sets.length) return;
+    const set = Math.min(s.set, sets.length - 1);
+    select(storyStep(set, Math.max(0, Math.min(s.idx, sets[set].stories.length - 1))), true);
+  }, [gone, step]);
+
+  /* Arriving from the rail, the checklist or the address bar: bring that part to the top. A quiet move means
+     the person is already working there. Switching between stories keeps the place, to compare the same field. */
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const sameStage = was.current === stage;
+    was.current = stage;
+    if (nav.quiet === step) { nav.quiet = null; return; }
+    nav.quiet = null;
+    if (stage === "stories") { if (!sameStage) el.scrollTop = 0; return; }
+    const part = el.querySelector<HTMLElement>(`[data-part="${step}"]`);
+    el.scrollTop = part ? part.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 0;
+  }, [step, stage]);
+
   let body: ReactNode;
-  if (s) body = <StoryEditor key={step} setIdx={s.set} idx={s.idx} />;
-  else body = ({
-    brand: <BrandEditor />, campaign: <CampaignEditor />, mailer: <MailerEditor />, qr: <QrEditor />, cta: <CtaEditor />,
-    donate: <DonateEditor />, checkout: <CheckoutEditor />, thanks: <ThanksEditor />, publish: <PublishEditor />,
-  } as Record<string, ReactNode>)[step] ?? <BrandEditor />;
-  return <aside className="editor" aria-label="Step settings">{body}</aside>;
+  if (stage === "stories") body = <><StoryTabs />{s && !gone && <StoryEditor key={step} setIdx={s.set} idx={s.idx} />}</>;
+  else if (stage === "mailer") body = <Part id="mailer"><MailerEditor /></Part>;
+  else if (stage === "giving") body = <>
+    <Part id="cta"><CtaEditor /></Part>
+    <Part id="donate"><DonateEditor /></Part>
+    <Part id="checkout"><CheckoutEditor /></Part>
+    <Part id="thanks"><ThanksEditor /></Part>
+  </>;
+  else if (stage === "export") body = <>
+    <Part id="publish"><ChecksEditor /></Part>
+    <Part id="qr"><QrEditor /></Part>
+    <Part id="publish" anchor={false}><ExportEditor /></Part>
+  </>;
+  else body = <><Part id="brand"><BrandEditor /></Part><Part id="campaign"><CampaignEditor /></Part></>;
+  return <aside ref={box} className={`editor stage-${stage}`} aria-label={`${STAGES.find((x) => x.id === stage)!.title} settings`}>{body}</aside>;
 }
 
 /* Click a token to insert it at the end of a field */
@@ -40,6 +97,39 @@ function Ratio({ a, b, min, label }: { a: string; b: string; min: number; label:
 }
 
 /* ---------- Brand ---------- */
+
+/* Keep this client for the next campaign: its brand, gift form, checkout, thank-you and payment page */
+function SaveClient() {
+  const { project, slug, toast } = useEd();
+  const name = project.config.org.name.trim();
+  const [saved, setSaved] = useState<ClientSummary | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.clients().then((r) => { if (live) setSaved(r.clients.find((c) => sameName(c.name, name)) || null); }).catch(() => {});
+    return () => { live = false; };
+  }, [name]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.save(project); // the saved client is read from the campaign on disk
+      const c = await api.saveClient(slug);
+      setSaved(c);
+      toast(`${c.name} is saved. New campaigns for this client can start from it.`);
+    } catch (e: any) { toast(e.message); }
+    setBusy(false);
+  };
+  const when = saved ? new Date(saved.savedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
+  return (
+    <Section title="Saved client" lede="Keeps the brand, gift form, checkout, thank-you and payment page, so the next campaign for this client starts with them.">
+      <div className="row">
+        <button className="btn" disabled={busy || !name || /\[/.test(name)} onClick={save}>{busy ? "Saving…" : saved ? "Update the saved client" : "Save this client"}</button>
+        {saved && <span className="muted">Saved {when}, from “{saved.from}”.</span>}
+      </div>
+    </Section>
+  );
+}
+
 function BrandEditor() {
   const { project, update, autofill } = useEd();
   const c = project.config;
@@ -55,18 +145,24 @@ function BrandEditor() {
     <div className="ed-body">
       <Section title="Organization" right={<button className="btn sm" onClick={() => autofill("website")}>{Icon.wand}Fill from the client’s website</button>}>
         <Text path="org.name" label="Name" warn={24} hint="Shown in the story header next to the mark." />
-        <div className="grid2">
-          <Text path="org.shortName" label="Short name" hint="Page title and receipts." />
-          <Text path="org.siteUrl" label="Website" mono />
-        </div>
+        <More id="brand-org" note="Short name, website" paths={["org.shortName", "org.siteUrl"]}>
+          <div className="grid2">
+            <Text path="org.shortName" label="Short name" hint="Page title and receipts." />
+            <Text path="org.siteUrl" label="Website" mono />
+          </div>
+        </More>
       </Section>
       <Section title="Logos" lede="Use the client’s files exactly as supplied: no redrawing or recoloring. Transparent PNG or SVG, trimmed close to the artwork.">
         <AssetField path="brand.logoColor" label="Color logo" hint="Top of the donation page." />
-        <AssetField path="brand.mark" label="Compact mark" bg="dark" hint="Story header, over video. A square or near-square symbol." />
-        <AssetField path="brand.logoWhite" label="White logo" bg="primary" hint="Mailer splash, on the primary color." />
+        <More id="brand-logos" note="Compact mark, white logo" paths={["brand.mark", "brand.logoWhite"]}>
+          <AssetField path="brand.mark" label="Compact mark" bg="dark" hint="Story header, over video. A square or near-square symbol. Without one, the header shows the name on its own." />
+          <AssetField path="brand.logoWhite" label="White logo" bg="primary" hint="Mailer splash, on the primary color. Without one, the splash shows the color logo on white." />
+        </More>
       </Section>
       <Section title="Colors" right={<div className="chips"><Ratio a={rc.onPrimary} b={rc.primary} min={4.5} label="Give label" /><Ratio a="#FFFFFF" b={rc.link} min={4.5} label="Links" /></div>}>
         <ColorField path="brand.colors.primary" label="Primary" hint="The Give button, progress, selected amounts and the title bar." />
+        <More id="brand-colors" note="Emphasis, links and tint follow the primary. Desk, ink, text, gray, lines."
+          paths={["brand.colors.emphasis", "brand.colors.link", "brand.colors.tint", "brand.colors.desk", "brand.colors.ink", "brand.colors.body", "brand.colors.gray", "brand.colors.line"]}>
         <div className="grid2">
           <div className="stack"><ColorField path="brand.colors.emphasis" label="Emphasis" locked={c.brand.derive.emphasis} value={rc.emphasis} />{derive("emphasis")}</div>
           <div className="stack"><ColorField path="brand.colors.link" label="Links" locked={c.brand.derive.link} value={rc.link} />{derive("link")}</div>
@@ -83,19 +179,23 @@ function BrandEditor() {
           <ColorField path="brand.colors.gray" label="Gray" hint="Secondary text." />
           <ColorField path="brand.colors.line" label="Lines" />
         </div>
+        </More>
       </Section>
       <Section title="Type" lede="One family carries all four styles: big light, bold, compact bold and small.">
         <Select path="brand.fonts.body" label="Typeface" options={BODY_FONTS} />
-        <div className="grid2">
-          <Select path="brand.fonts.mailerTitle" label="Mailer title" options={TITLE_FONTS} />
-          <Select path="brand.fonts.handwriting" label="Scan note" options={HAND_FONTS} />
-        </div>
         <div style={{ fontFamily: `"${c.brand.fonts.body}", system-ui`, padding: "12px 14px", borderRadius: 8, background: rc.tint, color: rc.ink }}>
           <div style={{ fontWeight: 300, fontSize: 30, lineHeight: 1.08 }}>Help us raise <span style={{ color: rc.emphasis }}>$50,000</span></div>
           <div style={{ fontWeight: 700, fontSize: 18, marginTop: 8 }}>Yes! I want to help</div>
           <div style={{ fontSize: 13, color: rc.body }}>Small text for help links and fine print.</div>
         </div>
+        <More id="brand-type" note="Mailer title, scan note" paths={["brand.fonts.mailerTitle", "brand.fonts.handwriting"]}>
+          <div className="grid2">
+            <Select path="brand.fonts.mailerTitle" label="Mailer title" options={TITLE_FONTS} />
+            <Select path="brand.fonts.handwriting" label="Scan note" options={HAND_FONTS} />
+          </div>
+        </More>
       </Section>
+      <SaveClient />
     </div>
   </>;
 }
@@ -116,7 +216,9 @@ function CampaignEditor() {
         <div className="grid2">
           <Text path="campaign.appealCode" label="Code" mono />
         </div>
-        <Text path="campaign.appealTooltip" label="Explanation" multiline rows={3} />
+        <More id="campaign-appeal" note="The explanation donors see next to the code" paths={["campaign.appealTooltip"]}>
+          <Text path="campaign.appealTooltip" label="Explanation" multiline rows={3} />
+        </More>
       </Section>
       <Section title="Match" right={<Toggle path="campaign.match.enabled" label="Show" />}>
         {m.enabled ? <>
@@ -141,29 +243,27 @@ function CtaEditor() {
     <div className="ed-body">
       <Section title="Label">
         <Text path="cta.title" label="Title" max={22} hint="One line at 18px bold in the 260px column." />
-        <Text path="cta.subtitle" label="Sub-line" warn={44} />
+        <Text path="cta.subtitle" label="Sub-line" warn={44} hint="A story can swap this line in its own settings. The title stays the same on every story, so the button reads as one action." />
         <div style={{ background: rc.primary, color: rc.onPrimary, borderRadius: 4, padding: "12px 16px", fontFamily: `"${c.brand.fonts.body}", system-ui`, width: 260 }}>
           <div style={{ fontWeight: 700, fontSize: 18, lineHeight: 1.3 }}>{c.cta.title}</div>
           <div style={{ fontSize: 13, opacity: 0.92 }}>{c.cta.subtitle}</div>
         </div>
-      </Section>
-      <Section title="Rules">
-        <p className="muted" style={{ margin: 0 }}>Every story carries the same ask. A story can swap the sub-line in its own settings, but the title stays fixed so the button reads as one action across the set.</p>
       </Section>
     </div>
   </>;
 }
 
 /* ---------- Donation page ---------- */
-function Amounts() {
+export function Amounts({ label = "Amounts" }: { label?: string }) {
   const { project, update } = useEd();
   const d = project.config.donate;
   const set = (a: number[]) => update((x) => {
     x.config.donate.amounts = a;
+    if (x.filled?.["donate.amounts"]) delete x.filled["donate.amounts"];
     if (x.config.donate.preselect != null && !a.includes(x.config.donate.preselect)) x.config.donate.preselect = null;
   }, "amounts");
   return (
-    <Field label="Amounts" path="donate.amounts" hint="The ask string from the client’s approved reply form. Six amounts, high to low, keep the 3×2 grid.">
+    <Field label={label} path="donate.amounts" hint="The ask string from the client’s approved reply form. Six amounts, high to low, keep the 3×2 grid.">
       <div className="grid3">
         {d.amounts.map((v, i) => (
           <div key={i} className="row" style={{ gap: 4 }}>
@@ -186,12 +286,23 @@ function DonateEditor() {
   return <>
     <Head title="Gift page">After the last story on phones, beside the stories on desktop.</Head>
     <div className="ed-body">
+      <Section title="Amounts">
+        <Amounts />
+        <Field label="Preselected amount" path="donate.preselect" hint="Leave it empty. Donors choose their own amount, so nothing starts selected.">
+          <select className="sel" value={d.preselect ?? ""} onChange={(e) => update((x) => { x.config.donate.preselect = e.target.value ? Number(e.target.value) : null; })}>
+            <option value="">None</option>
+            {d.amounts.map((a) => <option key={a} value={a}>{d.currency.symbol}{a}</option>)}
+          </select>
+        </Field>
+      </Section>
+      <More block id="donate-more" note="Trust badges, giving options, currency, dedication, express buttons, links"
+        paths={["donate.badges", "donate.badgesAlt", "donate.storiesLabel", "donate.widgetTitle", "donate.frequencies", "donate.currency", "donate.minimum", "donate.dedication", "donate.express", "donate.links", "donate.help"]}>
       <Section title="Header">
         <AssetField path="donate.badges" label="Trust badges" hint="Charity ratings and seals, one image." />
         <Text path="donate.badgesAlt" label="Badge alt text" hint="Name each badge." />
         <Text path="donate.storiesLabel" label="Stories row label" hint="Above the story circles." />
       </Section>
-      <Section title="Gift widget">
+      <Section title="Giving options">
         <Text path="donate.widgetTitle" label="Widget title" />
         <div className="grid2">
           <Toggle path="donate.frequencies.once" label="One-time" />
@@ -202,13 +313,6 @@ function DonateEditor() {
           <Text path="donate.frequencies.monthlyLabel" label="Monthly label" />
         </div>
         <Issues path="donate.frequencies" />
-        <Amounts />
-        <Field label="Preselected amount" path="donate.preselect" hint="Leave it empty. Donors choose their own amount, so nothing starts selected.">
-          <select className="sel" value={d.preselect ?? ""} onChange={(e) => update((x) => { x.config.donate.preselect = e.target.value ? Number(e.target.value) : null; })}>
-            <option value="">None</option>
-            {d.amounts.map((a) => <option key={a} value={a}>{d.currency.symbol}{a}</option>)}
-          </select>
-        </Field>
         <div className="grid3">
           <Text path="donate.currency.symbol" label="Symbol" />
           <Text path="donate.currency.code" label="Code" mono />
@@ -239,6 +343,7 @@ function DonateEditor() {
         <LinkList path="donate.links" label="Footer links" />
         <LinkList path="donate.help" label="Help questions" hint="The help bar on desktop, a list on phones." />
       </Section>
+      </More>
     </div>
   </>;
 }
@@ -260,6 +365,7 @@ function CheckoutEditor() {
           <Toggle path="payment.newTab" label="Open in a new tab" />
         </> : <p className="muted" style={{ margin: 0 }}>The sheet shows the gift, the appeal code and the pay buttons. Paying goes straight to the thank-you. No payment is taken.</p>}
       </Section>
+      <More block id="checkout-more" note="Sheet copy, payment buttons, card marks" paths={["checkout", "donate.checkoutMethods", "donate.cardMarks", "donate.cardMarksAlt"]}>
       <Section title="Sheet copy">
         <Text path="checkout.title" label="Title" />
         <Text path="checkout.lineItem" label="Line item" hint="{campaign} is replaced with the campaign name." />
@@ -274,32 +380,45 @@ function CheckoutEditor() {
         <AssetField path="donate.cardMarks" label="Card marks" hint="Accepted card logos, one strip." />
         <Text path="donate.cardMarksAlt" label="Card marks alt text" />
       </Section>
+      </More>
     </div>
   </>;
 }
 
 /* ---------- Thank-you ---------- */
-function ThanksEditor() {
+export function Signoff({ label = "Three lines" }: { label?: string }) {
   const { project, update } = useEd();
-  const t = project.config.thanks;
+  const lines = project.config.thanks.signoff;
+  return (
+    <Field label={label} path="thanks.signoff" hint="A closing, the signer (bold) and their title.">
+      <div className="stack" style={{ gap: 6 }}>
+        {[0, 1, 2].map((i) => (
+          <input key={i} className="inp" value={lines[i] ?? ""} placeholder={["With thanks,", "Name Surname", "Title, Organization"][i]} aria-label={["Closing", "Signer", "Signer’s title"][i]}
+            onChange={(e) => update((d) => { d.config.thanks.signoff[i] = e.target.value; if (d.filled?.["thanks.signoff"]) delete d.filled["thanks.signoff"]; }, "signoff" + i)} />
+        ))}
+      </div>
+    </Field>
+  );
+}
+
+function ThanksEditor() {
   return <>
     <Head title="Thank-you">The receipt shows the gift, the method and the appeal code.</Head>
     <div className="ed-body">
       <Section title="Message">
-        <Rich path="thanks.title" label="Title" warn={30} />
         <Text path="thanks.body" label="Body" multiline rows={3} hint="{amount} is shown in bold." />
         <Tokens path="thanks.body" tokens={["{amount}", "{campaign}", "{org}"]} />
       </Section>
-      <Section title="Sign-off" lede="Three lines: a closing, the signer (bold) and their title.">
-        {[0, 1, 2].map((i) => (
-          <input key={i} className="inp" value={t.signoff[i] ?? ""} placeholder={["With thanks,", "Name Surname", "Title, Organization"][i]}
-            onChange={(e) => update((d) => { d.config.thanks.signoff[i] = e.target.value; }, "signoff" + i)} />
-        ))}
+      <Section title="Sign-off">
+        <Signoff />
       </Section>
-      <Section title="Footer">
+      <More block id="thanks-more" note="Title, receipt note, watch-again link" paths={["thanks.title", "thanks.receiptNote", "thanks.again"]}>
+      <Section title="Title and footer">
+        <Rich path="thanks.title" label="Title" warn={30} />
         <Text path="thanks.receiptNote" label="Receipt note" />
         <Text path="thanks.again" label="Watch-again link" />
       </Section>
+      </More>
     </div>
   </>;
 }

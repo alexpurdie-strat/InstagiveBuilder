@@ -1,11 +1,13 @@
 /* Form fields bound to config paths, with live counts and the validator's issues inline. */
-import { useContext, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { emToStars, starsToEm } from "../shared/rich.ts";
+import { titleStars, type Story } from "../shared/schema.ts";
 import { api, fileUrl } from "./api.ts";
-import { Ctx, getIn, setIn, useEd } from "./store.ts";
+import { getIn, setIn, useEd } from "./store.ts";
 
 export const Icon = {
   check: <svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></svg>,
+  pointer: <svg viewBox="0 0 24 24"><path d="M6 3.5l12 8.2-5.2 1.1 3 5.6-2.2 1.2-3-5.7L6 17.5z" /></svg>,
   wand: <svg viewBox="0 0 24 24"><path d="M4 20L15 9M13 7l4 4M17 3v3M15.5 4.5h3M20 8v2M19 9h2M9 3v2M8 4h2" /></svg>,
   warn: <svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5" /><circle cx="12" cy="12" r="9" /></svg>,
   info: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg>,
@@ -44,15 +46,94 @@ export const Icon = {
   star: <svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z" /></svg>,
   ship: <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14" /></svg>,
   button: <svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" /><path d="M15 12h3" /></svg>,
+  chev: <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>,
 };
 
-export function Section({ title, lede, right, children }: { title: string; lede?: ReactNode; right?: ReactNode; children: ReactNode }) {
+export function Section({ title, lede, right, path, children }: { title: string; lede?: ReactNode; right?: ReactNode; path?: string; children: ReactNode }) {
   return (
-    <section className="sec">
+    <section className="sec" data-path={path}>
       <div className="sec-h"><h3>{title}</h3><span className="spacer" />{right}</div>
       {lede && <p className="lede">{lede}</p>}
       <div className="fields">{children}</div>
     </section>
+  );
+}
+
+/* ---------- showing one field ---------- */
+
+/* Sent before a field is looked for, so a closed "More options" holding it opens and the desk selects the piece */
+export const REVEAL = "ig:reveal";
+const within = (paths: string[], p: string) => paths.some((x) => p === x || p.startsWith(x + ".") || (x.endsWith(".") && p.startsWith(x)));
+/* The field for a config path; failing that, the nearest thing above it (a story's video section, a step's first field) */
+function findField(path: string, exact: boolean): HTMLElement | null {
+  const all = [...document.querySelectorAll<HTMLElement>(".editor [data-path]")];
+  if (exact) return all.find((e) => e.dataset.path === path) || null;
+  for (let p = path; p; p = p.includes(".") ? p.slice(0, p.lastIndexOf(".")) : "") {
+    const hit = all.find((e) => e.dataset.path === p) || all.find((e) => e.dataset.path!.startsWith(p + "."));
+    if (hit) return hit;
+    if (!p.includes(".")) break;
+  }
+  return null;
+}
+/* Scroll the editor column, and only it, so `el` sits in the middle (or at the top, under the sticky header) */
+function bringIntoView(el: HTMLElement, top = false) {
+  const box = el.closest<HTMLElement>(".editor");
+  if (!box) return;
+  const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+  const gap = top ? 0 : Math.max(88, (b.height - r.height) / 2);
+  box.scrollTo({ top: box.scrollTop + r.top - b.top - gap, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+/* Scroll to a field, put the cursor in it and mark it for a moment. The page may still be drawing the step, and
+   a closed section may still be opening, so the field itself gets a few tries before something near it will do. */
+export function revealField(path: string, part: string, tries = 0) {
+  window.dispatchEvent(new CustomEvent(REVEAL, { detail: path }));
+  setTimeout(() => {
+    const el = findField(path, tries < 4);
+    if (!el) {
+      if (tries < 6) return revealField(path, part, tries + 1);
+      const p = document.querySelector<HTMLElement>(`.editor [data-part="${part}"]`);
+      if (p) bringIntoView(p, true);
+      return;
+    }
+    bringIntoView(el);
+    el.querySelector<HTMLElement>("input:not([type=file]):not([type=hidden]),textarea,select")?.focus({ preventScroll: true });
+    el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1600);
+  }, tries ? 70 : 30);
+}
+
+/* Settings most campaigns leave alone sit behind this, closed. Each step shows only what changes per campaign.
+   `paths` are the config paths inside (a path covers everything under it): anything there that still needs
+   attention is counted on the closed row, and an error opens it, so nothing that matters is hidden.
+   Open or closed is remembered for the browser session, per `id`. */
+export function More({ id, label = "More options", note, paths = [], block, children }: {
+  id: string; label?: string; note?: ReactNode; paths?: string[]; block?: boolean; children: ReactNode;
+}) {
+  const { issues } = useEd();
+  const key = "ig.more." + id;
+  const [open, setOpen] = useState(() => { try { return sessionStorage.getItem(key) === "1"; } catch { return false; } });
+  const inside = (p: string) => within(paths, p);
+  /* a click in the preview on something kept in here opens it */
+  useEffect(() => {
+    const on = (e: Event) => { if (inside((e as CustomEvent<string>).detail)) setOpen(true); };
+    addEventListener(REVEAL, on);
+    return () => removeEventListener(REVEAL, on);
+  }, [paths.join("|")]);
+  const mine = issues.filter((i) => i.level !== "info" && inside(i.path));
+  const hasError = mine.some((i) => i.level === "error");
+  const todo = mine.length;
+  const shown = open || hasError;
+  const toggle = () => { const v = !shown; setOpen(v); try { sessionStorage.setItem(key, v ? "1" : "0"); } catch { /* private mode */ } };
+  return (
+    <div className={`more${block ? " block" : ""}${shown ? " open" : ""}`}>
+      <button type="button" className="more-h" aria-expanded={shown} onClick={toggle} disabled={hasError && shown}>
+        <span className="chev">{Icon.chev}</span>
+        <b>{label}</b>
+        {note && <small>{note}</small>}
+        {todo > 0 && <span className={`badge ${hasError ? "err" : "warn"}`} title={`${todo} to check in here`}>{todo}</span>}
+      </button>
+      {shown && <div className={block ? "more-b" : "more-b fields"}>{children}</div>}
+    </div>
   );
 }
 
@@ -76,29 +157,16 @@ export function useBind<T = any>(path: string): [T, (v: T) => void] {
   return [value, (v: T) => update((d) => { setIn(d.config, path, v); if (d.filled?.[path]) delete d.filled[path]; }, path)];
 }
 
-/* "From website · check": autofill wrote this value and no one has looked at it yet. Editing clears it too. */
-export function FilledTag({ path }: { path: string }) {
-  const { project, update } = useEd();
-  const from = project.filled?.[path];
-  if (!from) return null;
-  return (
-    <span className="filled" title={`Autofilled from the ${from}. Check it against the client's materials.`}>
-      From {from}
-      <button type="button" onClick={() => update((d) => { if (d.filled) delete d.filled[path]; })} aria-label="Mark as checked">{Icon.check}Looks right</button>
-    </span>
-  );
-}
 
 export function Field({ label, hint, count, path, children }: {
   label?: ReactNode; hint?: ReactNode; path?: string; children: ReactNode;
   count?: { n: number; warn?: number; max?: number };
 }) {
-  const isFilled = !!(path && useContext(Ctx)?.project.filled?.[path]);
   let cc = "";
   if (count) cc = count.max && count.n > count.max ? "err" : count.warn && count.n > count.warn ? "warn" : "";
   return (
-    <div className="field">
-      {(label || count || isFilled) && <div className="lbl">{label}{path && <FilledTag path={path} />}{count && <span className={`count ${cc}`}>{count.n}{count.max || count.warn ? ` / ${count.max || count.warn}` : ""}</span>}</div>}
+    <div className="field" data-path={path}>
+      {(label || count) && <div className="lbl">{label}{count && <span className={`count ${cc}`}>{count.n}{count.max || count.warn ? ` / ${count.max || count.warn}` : ""}</span>}</div>}
       {children}
       {hint && <div className="hint">{hint}</div>}
       {path && <Issues path={path} />}
@@ -136,10 +204,35 @@ export function Rich({ path, label, hint, warn, max, multiline }: { path: string
   const plainLen = shown.replace(/\*/g, "").length;
   return (
     <Field label={label} path={path} count={warn || max ? { n: plainLen, warn, max } : undefined}
-      hint={<>{hint}{hint ? " " : ""}Wrap words in <span className="mono">*asterisks*</span> to color them, or select and press <button type="button" className="btn sm" style={{ height: 20, padding: "0 6px" }} onMouseDown={(e) => { e.preventDefault(); emphasize(); }}>Emphasize</button></>}>
+      hint={<>{hint}{hint ? " " : ""}Wrap words in <span className="mono">*asterisks*</span> to color them, or select and press <button type="button" className="btn sm" style={{ height: 20, padding: "0 6px" }} onMouseDown={(e) => { e.preventDefault(); emphasize(); }}>Color</button></>}>
       {multiline
         ? <textarea ref={ref} className="ta" rows={2} value={shown} onChange={(e) => set(starsToEm(e.target.value))} />
         : <input ref={ref} className="inp" value={shown} onChange={(e) => set(starsToEm(e.target.value))} />}
+    </Field>
+  );
+}
+
+/* A story's title: one line, asterisks around the words to color. `P` is the story's path. */
+export function StoryTitle({ P, label = "Title" }: { P: string; label?: ReactNode }) {
+  const { project, update } = useEd();
+  const ref = useRef<HTMLInputElement>(null);
+  const s = getIn(project.config, P) as Story | undefined;
+  if (!s) return null;
+  const shown = titleStars(s);
+  const set = (text: string) => update((d) => {
+    const y = getIn(d.config, P) as Story;
+    y.lead = ""; y.name = starsToEm(text);
+    if (d.filled) { delete d.filled[P + ".lead"]; delete d.filled[P + ".name"]; }
+  }, P + ".title");
+  const emphasize = () => {
+    const el = ref.current; if (!el) return;
+    const a = el.selectionStart ?? 0, b = el.selectionEnd ?? 0;
+    if (a !== b) set(shown.slice(0, a) + "*" + shown.slice(a, b) + "*" + shown.slice(b));
+  };
+  return (
+    <Field label={label} path={P + ".name"} count={{ n: shown.replace(/\*/g, "").length, warn: 60, max: 80 }}
+      hint={<>Put <span className="mono">*asterisks*</span> around the words to show in the client’s color, or select them and press <button type="button" className="btn sm" style={{ height: 20, padding: "0 6px" }} onMouseDown={(e) => e.preventDefault()} onClick={emphasize}>Color</button></>}>
+      <input ref={ref} className="inp" value={shown} placeholder="I never thought *I’d be the one calling.*" onChange={(e) => set(e.target.value)} />
     </Field>
   );
 }

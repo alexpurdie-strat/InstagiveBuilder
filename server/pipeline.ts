@@ -586,7 +586,7 @@ export async function makePoster(slug: string, body: any): Promise<{ asset: Asse
 /* ---------- print PDF ---------- */
 
 interface Box { x0: number; y0: number; x1: number; y1: number }
-interface PageBoxes { page: number; media: Box; trim: Box; rot: number }
+export interface PageBoxes { page: number; media: Box; trim: Box; rot: number }
 
 export async function readPdfBoxes(src: string): Promise<PageBoxes[]> {
   const info = await run("pdfinfo", [src]);
