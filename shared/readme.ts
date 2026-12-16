@@ -1,5 +1,6 @@
 /* The README that ships inside an export: what was built, the QR code, the stories, the checks and how to host
    it. The same text from the server and from the browser version. */
+import { fitCurrent } from "./fit.ts";
 import type { Project } from "./schema.ts";
 import { stripTags } from "./rich.ts";
 import { countBy, plainMsg, stepName, titleText, validate, type Issue } from "./validate.ts";
@@ -46,7 +47,7 @@ export function readme(project: Project, extra: { missing: string[]; fontNote: s
   L.push("## Validation", "");
   L.push(`${n.error} error${n.error === 1 ? "" : "s"}, ${n.warn} warning${n.warn === 1 ? "" : "s"}, ${n.info} note${n.info === 1 ? "" : "s"}.`, "");
   /* Each line names its step: several messages only make sense with it ("Replace the placeholder copy in the body") */
-  const line = (kind: string, i: Issue) => `- ${kind}, ${i.step === "publish" ? "fit check" : stepName(i.step)}: ${plainMsg(i)}`;
+  const line = (kind: string, i: Issue) => `- ${kind}, ${stepName(i.step)}: ${plainMsg(i)}`;
   for (const i of issues.filter((x) => x.level === "error")) L.push(line("Error", i));
   for (const i of issues.filter((x) => x.level === "warn")) L.push(line("Warning", i));
   for (const i of issues.filter((x) => x.level === "info")) L.push(line("Note", i));
@@ -57,7 +58,8 @@ export function readme(project: Project, extra: { missing: string[]; fontNote: s
   if (!project.qa || !project.qa.results.length) {
     L.push("Not run.");
   } else {
-    L.push(`Run ${project.qa.at}.`, "", "| Viewport | Layout | Issues |", "|---|---|---|");
+    /* The builder measures after every change; an export made before it caught up says so */
+    L.push(`Run ${project.qa.at}.${fitCurrent(project.qa, project.config) ? "" : " The campaign has changed since this run."}`, "", "| Viewport | Layout | Issues |", "|---|---|---|");
     for (const r of project.qa.results) {
       const iss = r.issues.length ? r.issues.map((x) => `${x.level === "error" ? "Error" : "Warning"}: ${x.msg}`).join("<br>") : "None";
       L.push(`| ${r.w}×${r.h} | ${r.layout} | ${iss.replace(/\|/g, "\\|")} |`);

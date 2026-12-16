@@ -18,10 +18,13 @@ export function useProjectStore(slug: string) {
   const [save, setSave] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
 
+  const pending = useRef(false);
   const persist = useCallback((p: Project) => {
     clearTimeout(timer.current);
+    pending.current = true;
     setSave("saving");
     timer.current = setTimeout(() => {
+      pending.current = false;
       api.save(p).then(() => setSave("saved")).catch((e) => { setSave("error"); setError(e.message); });
     }, 450);
   }, []);
@@ -49,11 +52,14 @@ export function useProjectStore(slug: string) {
     persist(next);
   }, [persist]);
 
-  /* Server results (assets) and QA runs that shouldn't create an undo step; `save` also persists */
-  const patchQuiet = useCallback((recipe: Recipe, save = false) => {
+  /* Server results (assets) and fit checks that shouldn't create an undo step; `save` also persists. "silent"
+     persists without the Saving… label, for work the builder did by itself after the person's edit was saved. */
+  const patchQuiet = useCallback((recipe: Recipe, save: boolean | "silent" = false) => {
     const prev = ref.current; if (!prev) return;
     const next = structuredClone(prev); recipe(next); ref.current = next; force((x) => x + 1);
-    if (save) persist(next);
+    /* a save already on its way holds an older copy, so it is replaced and not raced */
+    if (save === "silent" && !pending.current) api.save(next).catch(() => {});
+    else if (save) persist(next);
   }, [persist]);
 
   const undo = useCallback(() => {
@@ -76,8 +82,10 @@ export interface EditorCtx {
   project: Project;
   slug: string;
   update: (r: Recipe, key?: string) => void;
-  patchQuiet: (r: Recipe, save?: boolean) => void;
+  patchQuiet: (r: Recipe, save?: boolean | "silent") => void;
   issues: Issue[];
+  /* The fit check is measuring the campaign as it is now; what the checklist shows is from the run before */
+  fitBusy: boolean;
   env: EnvInfo | null;
   step: StepId;
   /* Go to a step. `quiet` is for the editor itself: the person is already working in that part of the page,

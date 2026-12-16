@@ -1,7 +1,7 @@
 /* Live preview: the real runtime in an iframe, fed the unsaved config over postMessage. */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { resolvedConfig } from "../shared/color.ts";
-import { storyLabels, type Config, type FitIssue, type PreviewAt, type StepId } from "../shared/schema.ts";
+import { HOLD_T, holdT, storyLabels, type Config, type PreviewAt, type StepId } from "../shared/schema.ts";
 import { storyStep } from "../shared/validate.ts";
 import { fileUrl, previewUrl } from "./api.ts";
 import { Icon, Seg } from "./fields.tsx";
@@ -18,26 +18,27 @@ export const DEVICES = [
 ] as const;
 type DeviceId = (typeof DEVICES)[number]["id"];
 
-/* Blueprint §15: the sizes every build is checked at */
-export const QA_SIZES: [number, number][] = [
-  [375, 812], [700, 900], [760, 600], [820, 1180], [934, 941], [1024, 768], [1040, 860],
-  [1067, 941], [1079, 900], [1280, 800], [1366, 768], [1440, 900], [1920, 1080],
-];
+/* The two sizes kept on the bar; the rest are in the Sizes menu */
+const FRONT: DeviceId[] = ["phone", "desktop"];
 
-const FREEZE_T = 1200;
+/* Another part of the builder asks the preview for a size: the checklist, for the size a fit problem shows at */
+const SIZE_EVENT = "ig:preview-size";
+export const showPreviewSize = (w: number, h: number) => dispatchEvent(new CustomEvent(SIZE_EVENT, { detail: { w, h } }));
+
 export function stepAt(step: StepId, c: Config, lastSet: number, lastStory = 0): PreviewAt {
   const set = Math.min(lastSet, Math.max(0, c.storySets.length - 1));
   /* steps that show "a story" stay on the one last worked on */
   const story = Math.max(0, Math.min(lastStory, (c.storySets[set]?.stories.length || 1) - 1));
+  const hold = (si: number, i: number): PreviewAt => ({ view: "stories", set: si, step: i, freeze: true, t: holdT(c.storySets[si]?.stories[i]) });
   const s = parseStoryStep(step);
-  if (s) return { view: "stories", set: s.set, step: s.idx, freeze: true, t: FREEZE_T };
+  if (s) return hold(s.set, s.idx);
   switch (step) {
-    case "mailer": case "qr": return c.mailer.enabled ? { view: "mailer", set, step: 0 } : { view: "stories", set, step: 0, freeze: true, t: FREEZE_T };
+    case "mailer": case "qr": return c.mailer.enabled ? { view: "mailer", set, step: 0 } : hold(set, 0);
     case "campaign": case "donate": return { view: "stories", set, step: "donate" };
     case "checkout": return { view: "stories", set, step: "checkout" };
     case "thanks": return { view: "stories", set, step: "thanks" };
     case "publish": return { view: "stories", set, step: 0 };
-    default: return { view: "stories", set, step: story, freeze: true, t: FREEZE_T };
+    default: return hold(set, story);
   }
 }
 
@@ -117,16 +118,18 @@ function describe(at: PreviewAt | null, c: Config): ReactNode {
   const set = c.storySets[at.set];
   if (typeof at.step === "number") {
     const s = set?.stories[at.step];
-    return <><b>{s ? `Story ${at.step + 1}` : "Stories"}</b>{c.storySets.length > 1 ? ` · ${set?.title}` : ""}{at.freeze ? ` · held at ${((at.t ?? FREEZE_T) / 1000).toFixed(1)} s` : " · playing"}</>;
+    return <><b>{s ? `Story ${at.step + 1}` : "Stories"}</b>{c.storySets.length > 1 ? ` · ${set?.title}` : ""}{at.freeze ? ` · held at ${((at.t ?? HOLD_T) / 1000).toFixed(1)} s` : " · playing"}</>;
   }
   return <b>{{ donate: "Gift page", checkout: "Checkout", thanks: "Thank-you" }[at.step]}</b>;
 }
 
 export function Preview() {
-  const { project, slug, step, select, reveal, toast, patchQuiet } = useEd();
+  const { project, slug, step, select, reveal, toast } = useEd();
   const config = useMemo(() => resolvedConfig(project.config) as Config, [project.config]);
-  const [mode, setMode] = useState<"single" | "journey" | "qa">("single");
+  const [mode, setMode] = useState<"single" | "journey">("single");
   const [dev, setDev] = useState<DeviceId>("phone");
+  /* A size that isn't one of the six, asked for by the checklist */
+  const [custom, setCustom] = useState<{ w: number; h: number } | null>(null);
   const [playing, setPlaying] = useState(false);
   const lastSet = useRef(0), lastStory = useRef(0);
   const ss = parseStoryStep(step);
@@ -138,10 +141,22 @@ export function Preview() {
     try { sessionStorage.setItem("ig.clickedit", edit ? "1" : "0"); } catch { /* private mode */ }
     postRef.current?.({ type: "ig:edit", on: edit });
   }, [edit]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { w, h } = (e as CustomEvent<{ w: number; h: number }>).detail;
+      const known = DEVICES.find((d) => d.w === w && d.h === h);
+      if (known) { setDev(known.id); setCustom(null); } else setCustom({ w, h });
+      setMode("single");
+    };
+    addEventListener(SIZE_EVENT, on);
+    return () => removeEventListener(SIZE_EVENT, on);
+  }, []);
+  const pick = (id: DeviceId) => { setDev(id); setCustom(null); };
   const at: PreviewAt = playing && base.freeze ? { ...base, freeze: false } : base;
   useEffect(() => { setPlaying(false); }, [step]);
   const [live, setLive] = useState<PreviewAt | null>(null);
-  const device = DEVICES.find((d) => d.id === dev)!;
+  const known = DEVICES.find((d) => d.id === dev)!;
+  const device = custom ? { label: "Checked size", w: custom.w, h: custom.h } : known;
   const [areaRef, area] = useSize<HTMLDivElement>();
   const scale = Math.min(1, (area.w - 48) / device.w, (area.h - 64) / device.h);
   const postRef = useRef<((m: Msg) => void) | null>(null);
@@ -161,15 +176,16 @@ export function Preview() {
         <Seg value={mode} onChange={setMode} options={[
           { value: "single", label: "Preview", icon: Icon.single },
           { value: "journey", label: "Journey", icon: Icon.route },
-          { value: "qa", label: "Fit check", icon: Icon.grid },
         ]} />
         {mode === "single" && <>
-          <Seg value={dev} onChange={setDev} options={DEVICES.map((d) => ({ value: d.id, label: "", icon: d.icon, title: `${d.label} ${d.w}×${d.h}` }))} />
+          <div className="pv-sizes">
+            <Seg value={custom ? "" : dev} onChange={(v) => pick(v as DeviceId)} options={DEVICES.filter((d) => FRONT.includes(d.id)).map((d) => ({ value: d.id as string, label: "", icon: d.icon, title: `${d.label} ${d.w}×${d.h}` }))} />
+            <SizeMenu dev={custom ? null : dev} custom={custom} onPick={pick} />
+          </div>
           <button className="btn sm icon pv-edit" aria-pressed={edit} aria-label="Click to edit" title={edit ? "Click to edit is on: a click in the preview goes to that field. Turn it off to use the page as a donor would." : "Click to edit is off. Turn it on to click something in the preview and go to its field."} onClick={() => setEdit((v) => !v)}>{Icon.pointer}</button>
           <span className="pv-at">{describe(live && !at.freeze ? live : at, project.config)}</span>
-          <span className="spacer" />
-          {base.freeze && <button className={`btn sm${playing ? "" : " primary"}`} onClick={() => setPlaying((p) => !p)}>{playing ? Icon.pause : Icon.play}{playing ? "Hold" : "Play"}</button>}
-          {base.view === "mailer" && <button className="btn sm" onClick={() => postRef.current?.({ type: "ig:intro" })}>{Icon.refresh}Replay intro</button>}
+          {base.freeze && <button className={`btn sm pv-act${playing ? "" : " primary"}`} onClick={() => setPlaying((p) => !p)}>{playing ? Icon.pause : Icon.play}<span>{playing ? "Hold" : "Play"}</span></button>}
+          {base.view === "mailer" && <button className="btn sm pv-act" title="Replay the intro" onClick={() => postRef.current?.({ type: "ig:intro" })}>{Icon.refresh}<span>Replay intro</span></button>}
         </>}
       </div>
       <div className="pv-area" ref={areaRef}>
@@ -185,9 +201,56 @@ export function Preview() {
           </div>
         )}
         {mode === "journey" && <Journey config={config} />}
-        {mode === "qa" && <FitCheck config={config} onSave={(qa) => patchQuiet((d) => { d.qa = qa; }, true)} />}
       </div>
     </section>
+  );
+}
+
+/* The sizes that aren't on the bar. The button shows which one is in use. */
+function SizeMenu({ dev, custom, onPick }: { dev: DeviceId | null; custom: { w: number; h: number } | null; onPick: (id: DeviceId) => void }) {
+  const [open, setOpen] = useState(false);
+  /* The menu opens to the right of its button unless that would run it off the window */
+  const [toLeft, setToLeft] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const rest = DEVICES.filter((d) => !FRONT.includes(d.id));
+  const chosen = rest.find((d) => d.id === dev);
+  useLayoutEffect(() => {
+    if (open && wrap.current) setToLeft(wrap.current.getBoundingClientRect().left + 226 > innerWidth);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); wrap.current?.querySelector("button")?.focus(); } };
+    /* a click in the preview lands in its frame, which this page never hears, so leaving the menu closes it too */
+    const blur = () => setOpen(false);
+    addEventListener("pointerdown", away); addEventListener("keydown", esc); addEventListener("blur", blur);
+    wrap.current?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"], [role="menuitemradio"]')?.focus();
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", esc); removeEventListener("blur", blur); };
+  }, [open]);
+  const move = (e: ReactKeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = [...(wrap.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') || [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  };
+  const label = chosen ? `${chosen.label} ${chosen.w}×${chosen.h}` : custom ? `${custom.w}×${custom.h}` : "More sizes";
+  return (
+    <div className="pv-menu" ref={wrap}>
+      <button type="button" className="btn sm pv-more" aria-haspopup="menu" aria-expanded={open} aria-pressed={!!chosen || !!custom}
+        aria-label={chosen || custom ? `Size: ${label}. More sizes` : "More sizes"} title={label} onClick={() => setOpen((o) => !o)}>
+        {chosen ? chosen.icon : custom ? <b>{custom.w}</b> : null}{Icon.chev}
+      </button>
+      {open && (
+        <div className={`pv-pop${toLeft ? " to-left" : ""}`} role="menu" aria-label="More sizes" onKeyDown={move}>
+          {rest.map((d) => (
+            <button key={d.id} type="button" role="menuitemradio" aria-checked={d.id === dev} onClick={() => { onPick(d.id); setOpen(false); }}>
+              {d.icon}<span>{d.label}</span><small>{d.w}×{d.h}</small>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -206,7 +269,7 @@ function Journey({ config }: { config: Config }) {
       <small className="muted mono" style={{ wordBreak: "break-all" }}>{c.build.baseUrl}</small>
     </div>,
   });
-  c.storySets[set]?.stories.forEach((s, i) => cards.push({ id: storyStep(set, i), label: <>{i + 1}. {storyLabels(s, i).label}</>, at: { view: "stories", set, step: i, freeze: true, t: FREEZE_T } }));
+  c.storySets[set]?.stories.forEach((s, i) => cards.push({ id: storyStep(set, i), label: <>{i + 1}. {storyLabels(s, i).label}</>, at: { view: "stories", set, step: i, freeze: true, t: holdT(s) } }));
   cards.push({ id: "donate", label: "Give", at: { view: "stories", set, step: "donate" } });
   cards.push({ id: "checkout", label: c.payment.mode === "redirect" ? "Hand-off" : "Checkout", at: { view: "stories", set, step: "checkout" } });
   cards.push({ id: "thanks", label: "Thank-you", at: { view: "stories", set, step: "thanks" } });
@@ -222,60 +285,6 @@ function Journey({ config }: { config: Config }) {
             </div>
           </div>
         ))}
-      </div>
-    </div>
-  );
-}
-
-/* Blueprint §14.5: render every QA size, measure overflow and clipping, and keep the result for the export README */
-function FitCheck({ config, onSave }: { config: Config; onSave: (qa: NonNullable<ReturnType<typeof useEd>["project"]["qa"]>) => void }) {
-  const { project, slug } = useEd();
-  const [run, setRun] = useState(0);
-  const [res, setRes] = useState<Record<string, { layout: string; issues: FitIssue[] }>>({});
-  const [active, setActive] = useState(0);
-  const CELL = 250;
-  const keys = QA_SIZES.map(([w, h]) => `${w}x${h}`);
-  const done = keys.filter((k) => res[k]).length;
-
-  useEffect(() => {
-    if (!run || done < keys.length) return;
-    onSave({ at: new Date().toISOString(), results: QA_SIZES.map(([w, h]) => ({ w, h, ...res[`${w}x${h}`] })) });
-  }, [done, run]);
-
-  const start = () => { setRes({}); setActive(0); setRun((r) => r + 1); };
-  useEffect(() => { start(); }, []);
-  const saved = project.qa;
-  const errs = Object.values(res).reduce((n, r) => n + r.issues.filter((i) => i.level === "error").length, 0);
-  const warns = Object.values(res).reduce((n, r) => n + r.issues.filter((i) => i.level === "warn").length, 0);
-
-  return (
-    <div className="pv-scroll">
-      <div className="row" style={{ marginBottom: 16 }}>
-        <b style={{ color: "var(--ink)" }}>{done < keys.length ? `Measuring ${done + 1} of ${keys.length}…` : errs + warns ? `${errs} to fix, ${warns} to check across ${keys.length} sizes` : `All ${keys.length} sizes fit`}</b>
-        <span className="muted">Every story, the CTA, the gift panel with Dedicate open and closed, the side column and the ring row.</span>
-        <span className="spacer" />
-        <button className="btn sm" onClick={start} disabled={done < keys.length}>{Icon.refresh}Run again</button>
-      </div>
-      {saved && done === 0 && <p className="muted">Last saved run: {new Date(saved.at).toLocaleString()}</p>}
-      <div className="qa">
-        {QA_SIZES.map(([w, h], i) => {
-          const k = `${w}x${h}`, r = res[k];
-          const scale = CELL / w;
-          return (
-            <div className="qacell" key={k + run}>
-              <header>{w} × {h}<small>{r?.layout || (i <= active + 2 ? "measuring…" : "queued")}</small><span className="spacer" />
-                {r && (r.issues.length ? <span className={`badge ${r.issues.some((x) => x.level === "error") ? "err" : "warn"}`}>{r.issues.length}</span> : <span className="badge ok">{Icon.check}</span>)}</header>
-              {i <= active + 2
-                ? <div style={{ pointerEvents: "none" }}><Frame slug={slug} config={config} at={{ view: "stories", set: 0, step: 0, freeze: true, t: FREEZE_T }} w={w} h={h} scale={scale} live={false}
-                    onMsg={(m, post) => {
-                      if (m.type === "ig:ready") setTimeout(() => post({ type: "ig:measure", id: k }), 600);
-                      if (m.type === "ig:fit" && m.id === k) { setRes((p) => ({ ...p, [k]: { layout: m.layout, issues: m.issues || [] } })); setActive((a) => Math.max(a, i + 1)); }
-                    }} /></div>
-                : <div className="device" style={{ width: CELL, height: h * scale, background: "var(--k8)" }} />}
-              {r && r.issues.length > 0 && <ul>{r.issues.map((x, j) => <li key={j} className={`issue ${x.level === "error" ? "error" : "warn"}`}>{Icon.warn}<span>{x.msg}</span></li>)}</ul>}
-            </div>
-          );
-        })}
       </div>
     </div>
   );

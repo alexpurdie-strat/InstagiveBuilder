@@ -1,36 +1,43 @@
-/* The Export page's two ends: the checklist with the fit check, and the export with its build settings.
+/* The Export page's two ends: the checklist, and the export with its build settings.
    The QR code sits between them (Qr.tsx). */
 import { useState } from "react";
 import type { ExportInfo, Job } from "../../shared/api.ts";
 import { DEFAULT_STRINGS, today, type Strings } from "../../shared/schema.ts";
+import { QA_SIZES, fitCurrent } from "../../shared/fit.ts";
 import { countBy, plainMsg, stepName, type Issue } from "../../shared/validate.ts";
 import { WEB, api, exportFileUrl, waitJob } from "../api.ts";
 import { Icon, JobView, More, Section, Text, Toggle } from "../fields.tsx";
+import { showPreviewSize } from "../Preview.tsx";
 import { useEd } from "../store.ts";
 import { Head } from "./index.tsx";
 
 
-/* What the page still needs, and whether it fits every size */
+/* What the page still needs. The fit check runs by itself (FitRunner) and its findings are rows here like any
+   other; Go on one of them also turns the preview to the size it shows at. */
 export function ChecksEditor() {
-  const { project, issues, select } = useEd();
+  const { project, issues, select, fitBusy } = useEd();
   const n = countBy(issues) as Record<string, number>;
   const errors = issues.filter((i) => i.level === "error");
   /* Needed before it ships (to fix, then to do), and notes that are fine to leave */
   const todo = [...errors, ...issues.filter((i) => i.level === "warn")];
   const optional = issues.filter((i) => i.level === "info");
   const todoCount = todo.length - errors.length;
+  const go = (i: Issue) => { select(i.step); if (i.size) showPreviewSize(i.size[0], i.size[1]); };
   const row = (i: Issue, k: number) => (
     <div key={k} className={`issue ${i.level}`}>{i.level === "info" ? Icon.info : Icon.warn}
       <span><b>{stepName(i.step)}</b> · {plainMsg(i)}</span>
-      {i.step !== "publish" && <button onClick={() => select(i.step)}>Go</button>}
+      {i.step !== "publish" && <button onClick={() => go(i)}>Go</button>}
     </div>
   );
+  const fits = fitCurrent(project.qa, project.config) && !issues.some((i) => i.size);
   return <>
     <Head title="Checklist">What the page still needs before it goes out.</Head>
     <div className="ed-body">
       <Section title="To do" right={<div className="chips">
         <span className={`chip ${n.error ? "err" : "ok"}`}>{n.error || 0} to fix</span>
         <span className={`chip ${todoCount ? "warn" : "ok"}`}>{todoCount} to do</span>
+        {fitBusy ? <span className="chip" title={`Measuring the page at the ${QA_SIZES.length} sizes every campaign is checked at`}>Checking fit…</span>
+          : fits ? <span className="chip ok" title="No clipping or overflow at any of the sizes every campaign is checked at">Fits {QA_SIZES.length} sizes</span> : null}
       </div>}>
         {todo.length ? <div className="issues">{todo.map(row)}</div> : <div className="issue info">{Icon.check}<span>Everything needed is done.</span></div>}
         {optional.length > 0 && (
@@ -39,19 +46,6 @@ export function ChecksEditor() {
           </More>
         )}
       </Section>
-
-      <Section title="Fit check" lede="Renders the page at the 13 sizes we check every campaign at and measures clipping and overflow. Run it from Fit check in the preview.">
-        {project.qa ? <>
-          <div className="chips">
-            <span className="chip">Last run {new Date(project.qa.at).toLocaleString()}</span>
-            {(() => { const e = project.qa.results.reduce((a, r) => a + r.issues.length, 0); return <span className={`chip ${e ? "warn" : "ok"}`}>{e ? `${e} findings` : "All sizes fit"}</span>; })()}
-          </div>
-          {project.qa.results.filter((r) => r.issues.length).map((r) => (
-            <div key={`${r.w}x${r.h}`} className="issue warn">{Icon.warn}<span><b>{r.w}×{r.h}</b> ({r.layout}) · {r.issues.map((i) => i.msg).join(" ")}</span></div>
-          ))}
-        </> : <p className="muted" style={{ margin: 0 }}>Not run yet.</p>}
-      </Section>
-
     </div>
   </>;
 }

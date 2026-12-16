@@ -10,7 +10,7 @@ import { BRAND_DPI, BRAND_MAX_PAGES, Tally, brandColors, chooseLogo, linesOnRast
 import { guessOrg } from "../../shared/extract.ts";
 import { HttpError, baseName, cleanRel } from "../../shared/files.ts";
 import type { JobCtx } from "../../shared/jobs.ts";
-import { blocksFromRuns, pageText, textRun, trimCrop, trimInches, vocabOf, type Box, type PageBoxes, type TextBlocks, type TextRun } from "../../shared/pdftext.ts";
+import { blocksFromRuns, pageText, runsFromItems, trimCrop, trimInches, vocabOf, type Box, type PageBoxes, type TextBlocks, type TextRun } from "../../shared/pdftext.ts";
 import { canvasOf, ctx2d, release, toBlob } from "./media.ts";
 import { BASE, inProject, writeAsset } from "./projects.ts";
 import { vfs } from "./vfs.ts";
@@ -92,13 +92,7 @@ async function runs(page: PDFPageProxy): Promise<TextRun[]> {
   try {
     const vp = page.getViewport({ scale: 1 });
     const tc = await page.getTextContent();
-    const out: TextRun[] = [];
-    for (const it of tc.items) {
-      if (!("str" in it)) continue;
-      const run = textRun(pdfjs.Util.transform(vp.transform, it.transform) as number[], it.str, it.width, tc.styles[it.fontName]);
-      if (run) out.push(run);
-    }
-    return out;
+    return runsFromItems(tc.items, tc.styles, vp.transform);
   } catch (e) {
     console.warn(`[instagive] page text: ${(e as Error).message}`);
     return [];

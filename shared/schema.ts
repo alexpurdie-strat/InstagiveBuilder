@@ -145,6 +145,7 @@ export interface AssetInfo {
 
 export interface QaRun {
   at: string;
+  of?: string; // fingerprint of the campaign that was measured (shared/fit.ts); missing on runs made before it existed
   results: { w: number; h: number; layout: string; issues: FitIssue[] }[];
 }
 export interface FitIssue { code: string; level: "error" | "warn"; msg: string }
@@ -372,6 +373,15 @@ export const STAGES: { id: StageId; title: string; steps: StepId[] }[] = [
 ];
 export const stageOf = (step: StepId): StageId =>
   step.startsWith("story:") ? "stories" : STAGES.find((s) => s.steps.includes(step))?.id ?? "details";
+
+/* A story is held on one frame while it's edited. The frame is 1.2 s in, unless the captions start before
+   then: the title card leaves 0.2 s after the first caption, so the hold stops just short of that and the
+   title being typed stays on screen. */
+export const HOLD_T = 1200;
+export function holdT(s: Pick<Story, "captions"> | null | undefined): number {
+  const first = s?.captions?.[0]?.[0];
+  return typeof first === "number" ? Math.max(0, Math.min(HOLD_T, first + 150)) : HOLD_T;
+}
 
 export interface PreviewAt {
   view: "mailer" | "stories";
