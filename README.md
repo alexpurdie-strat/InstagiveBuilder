@@ -21,7 +21,7 @@ In that version the browser does the work the local server does here:
 - **Campaigns stay in that browser.** They're kept in the browser's own storage on that computer, so they aren't shared between people or devices and aren't backed up. Download the zip from the Export step to hand a campaign on. Clearing site data removes them, a private window may not keep them, and Safari can clear a site's storage after a week without a visit.
 - **The link is public.** Anyone who has it can open the builder. They see only their own campaigns.
 - **Deleting is final.** There is no trash: a deleted campaign or client is gone, and saving a client again replaces the earlier copy.
-- **Print PDFs** are drawn and read by pdf.js instead of poppler, with the same TrimBox crop, sizes and headline rules.
+- **Print PDFs** are drawn and read by pdf.js instead of poppler, with the same crop to the trim (TrimBox, or crop marks), sizes and headline rules.
 - **Videos** are converted by the browser's own encoder (WebCodecs) to 720×1280 H.264 with AAC, with a poster. Loudness is measured the same way (BS.1770) and brought to −16 LUFS with one gain and a limiter at −1.5 dBFS, so a clip with loud peaks can land a little under the target. It needs a current Chrome, Edge or Safari.
 - **Not available:** reading the client's website (a page can't fetch another site), making transcripts from the audio (transcript files still work), and "Show in Finder".
 
@@ -34,9 +34,9 @@ The local version is unchanged and is still the one to use for the website scan 
 | `shared/` | The config schema and defaults, color math (contrast, derived link/tint), fonts, and the validator for the blueprint's §14.2 rules. Also the logic both the server and the browser version run: page rendering, print-text layout, the logo and color finder, QR drawing, loudness, and the export README. |
 | `runtime/` | The Instagive page itself (`instagive.js` + `instagive.css`). It reads one config object. The builder preview and the export run this same code. |
 | `src/web/` | The browser's stand-in for `server/`, used only by the static build: campaigns in IndexedDB, files served by a service worker (`public/sw.js`), PDFs with pdf.js, video with WebCodecs, zip in the page. |
-| `server/` | Vite middleware: project storage, uploads, the video pipeline (720×1280 H.264, two-pass loudnorm to −16 LUFS, poster), PDF import (TrimBox crop at 300 dpi), QR generation and burn-in, and export. |
+| `server/` | Vite middleware: project storage, uploads, the video pipeline (720×1280 H.264, two-pass loudnorm to −16 LUFS, poster), PDF import (each page cropped to its trim at 300 dpi), QR generation and burn-in, and export. |
 | `src/` | The builder UI: the five-step rail, one page of settings per step, and a live preview. The preview has two views, Preview and Journey. Phone and Desktop are on its toolbar and the other sizes are in the menu next to them. |
-| `tests/` | Tests for the code that reads files and judges the page: the print PDF reader, the logo finder, transcripts, the fit results and the export pieces. `npm test` runs them. |
+| `tests/` | Tests for the code that reads files and judges the page: the print PDF reader and its crop, the logo finder, transcripts, the fit results and the export pieces. `npm test` runs them. |
 | `src/brand/` | RKD Group brand tokens and logos, copied unchanged from the rkd-web-tokens package. The builder's own styling uses only these. Don't edit them: update them from the brand hub. |
 | `projects/<slug>/` | One folder per campaign: `project.json` (config), `assets.json`, `assets/`, `qr/`, `uploads/`. Not in git. |
 | `clients/<slug>/` | One folder per saved client: `client.json` and its logo files. Not in git. |
@@ -110,7 +110,7 @@ The QR code is made for you once the published address is the campaign's real on
 | Source | What it fills |
 | --- | --- |
 | Client website | Name and short name, logos (color, compact mark, white), primary color, payment page, footer and help links. Sites that block automated visits aren't read; add their logos and colors on the Details page. |
-| Print PDF | One piece per page, named by what it looks like, with alt text from its printed copy and printed QR codes found. Then the logo and main color (when the brand is still empty), the headline, body, ask amounts, appeal code, match line and cap, reply line and signer, for review. |
+| Print PDF | One piece per page, cropped to its trim, so the bleed and printer's marks of a print-ready file don't come in: the file's TrimBox says where the cut is, and for a file without one its crop marks do (at three corners or more). A page with neither comes in whole. Each piece is named by what it looks like, with alt text from its printed copy and printed QR codes found. Then the logo and main color (when the brand is still empty), the headline, body, ask amounts, appeal code, match line and cap, reply line and signer, for review. |
 | Story files | Videos fill the placeholder stories in order. A transcript with the same file name (SRT, VTT or text) gives a title idea, the credit and, for placeholders, the script as timed captions. Videos without one are transcribed on this computer (below). |
 
 ### Transcripts on this computer

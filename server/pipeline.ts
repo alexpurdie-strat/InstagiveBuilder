@@ -1,5 +1,5 @@
 /* The asset pipeline (blueprint §5, §14.3): probing, uploads, an in-memory job manager, story video processing
-   (re-encode, trim, two-pass loudnorm, poster), print PDF -> TrimBox-cropped JPEGs, QR codes and QR burn-in.
+   (re-encode, trim, two-pass loudnorm, poster), print PDF -> JPEGs cropped to the trim, QR codes and QR burn-in.
    Every external tool runs through spawn() with an argument array; nothing goes through a shell. */
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +18,7 @@ import { canClearWhite, clearWhiteEdges } from "../shared/whiteout.ts";
 import { jobRunner, type JobCtx } from "../shared/jobs.ts";
 import { pageText, parseBboxLayout, trimCrop, trimInches, type Box, type PageBoxes, type TextBlocks } from "../shared/pdftext.ts";
 import { checkQr, qrPlacement, qrRoundedSvg, qrSquareSvg } from "../shared/qrsvg.ts";
+import { marksNote, pageBoxes, trimLabel, type Pixels } from "../shared/trimmarks.ts";
 import { HttpError, exists, projectDir, readJson, registerAsset, resolveInProject, toRel } from "./projects.ts";
 
 export { assetKind, sanitizeName, svgSize, trimCrop };
@@ -461,7 +462,53 @@ export async function makePoster(slug: string, body: any): Promise<{ asset: Asse
 
 /* ---------- print PDF ---------- */
 
+/* A gray picture of a page, as pdftoppm -gray writes it (PGM) */
+function parsePgm(buf: Buffer): Pixels {
+  const tok: string[] = [];
+  let i = 0;
+  const ws = (c: number) => c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09;
+  while (tok.length < 4 && i < buf.length) {
+    while (i < buf.length && ws(buf[i])) i++;
+    if (buf[i] === 0x23) { while (i < buf.length && buf[i] !== 0x0a) i++; continue; }
+    const s = i;
+    while (i < buf.length && !ws(buf[i])) i++;
+    tok.push(buf.subarray(s, i).toString("ascii"));
+  }
+  const w = Number(tok[1]), h = Number(tok[2]);
+  if (tok[0] !== "P5" || tok[3] !== "255" || !w || !h) throw new Error("Unexpected page image.");
+  return { w, h, px: buf.subarray(i + 1, i + 1 + w * h), bpp: 1 };
+}
+
+/* The whole page, small and gray, for the crop mark search (shared/trimmarks.ts) */
+async function wholePage(src: string, page: number, dpi: number): Promise<Pixels> {
+  const base = `${src}.${stamp()}${Math.random().toString(36).slice(2, 6)}.marks-p${page}`;
+  const draw = (thin: string[]) => run("pdftoppm", ["-r", String(dpi), "-f", String(page), "-l", String(page), "-gray", ...thin, "-singlefile", src, base]);
+  try {
+    /* hairlines drawn a full pixel wide; a poppler too old for the option draws them as they are */
+    await draw(["-thinlinemode", "solid"]).catch(() => draw([]));
+    return parsePgm(await fs.promises.readFile(`${base}.pgm`));
+  } finally {
+    await fs.promises.rm(`${base}.pgm`, { force: true });
+  }
+}
+
+/* Where each page is cut: its TrimBox when the file has one inside the page, else its crop marks, else the whole
+   page. The import and the logo finder both ask, one after the other, so the last few answers are kept. */
+const boxMemo = new Map<string, Promise<PageBoxes[]>>();
 export async function readPdfBoxes(src: string): Promise<PageBoxes[]> {
+  const st = await fs.promises.stat(src);
+  const key = `${src}\n${st.size}\n${st.mtimeMs}`;
+  let got = boxMemo.get(key);
+  if (!got) {
+    got = readBoxes(src);
+    boxMemo.set(key, got);
+    got.catch(() => boxMemo.delete(key));
+    for (const k of boxMemo.keys()) { if (boxMemo.size <= 6) break; boxMemo.delete(k); }
+  }
+  return structuredClone(await got);
+}
+
+async function readBoxes(src: string): Promise<PageBoxes[]> {
   const info = await run("pdfinfo", [src]);
   const pages = Number(/^Pages:\s+(\d+)/m.exec(info.stdout)?.[1]);
   if (!pages) throw new Error("pdfinfo found no pages.");
@@ -477,12 +524,13 @@ export async function readPdfBoxes(src: string): Promise<PageBoxes[]> {
     const media = box("MediaBox");
     if (!media) throw new Error(`pdfinfo gave no MediaBox for page ${p}.`);
     const rot = Number(new RegExp(`^Page\\s+${p}\\s+rot:\\s+(-?\\d+)`, "m").exec(boxes.stdout)?.[1]) || 0;
-    out.push({ page: p, media, trim: box("TrimBox") || media, rot: ((rot % 360) + 360) % 360 });
+    /* pdfinfo reports the page itself for a file with no TrimBox */
+    out.push(await pageBoxes(p, media, box("TrimBox"), rot, (b, dpi) => wholePage(src, b.page, dpi)));
   }
   return out;
 }
 
-/* The printed text of every page, inside its TrimBox: blocks in reading order, plus the largest lines as
+/* The printed text of every page, inside its trim: blocks in reading order, plus the largest lines as
    headline candidates. Feeds alt text and the mailer copy finder; nothing here is required for the art. */
 export async function pdfLines(src: string): Promise<TextBlocks[]> {
   const tmp = `${src}.${stamp()}${Math.random().toString(36).slice(2, 6)}.bbox.html`;
@@ -523,9 +571,9 @@ async function processPdf(slug: string, src: string, ctx: JobCtx): Promise<PdfRe
   ctx.setSteps([...pages.map((p) => pageLabel(p.page)), PDF_TEXT, PDF_DONE]);
   for (const p of pages) {
     const tw = (p.trim.x1 - p.trim.x0) / 72, th = (p.trim.y1 - p.trim.y0) / 72;
-    ctx.log(`Page ${p.page}: MediaBox ${p.media.x0} ${p.media.y0} ${p.media.x1} ${p.media.y1}, TrimBox ${p.trim.x0} ${p.trim.y0} ${p.trim.x1} ${p.trim.y1} (${r2(tw)}×${r2(th)} in)${p.rot ? `, rotated ${p.rot}°` : ""}`);
+    ctx.log(`Page ${p.page}: MediaBox ${p.media.x0} ${p.media.y0} ${p.media.x1} ${p.media.y1}, ${trimLabel(p)} ${p.trim.x0} ${p.trim.y0} ${p.trim.x1} ${p.trim.y1} (${r2(tw)}×${r2(th)} in)${p.rot ? `, rotated ${p.rot}°` : ""}`);
   }
-  ctx.done(PDF_READ, `${pages.length} page${pages.length === 1 ? "" : "s"}`);
+  ctx.done(PDF_READ, `${pages.length} page${pages.length === 1 ? "" : "s"}${marksNote(pages)}`);
 
   const dir = path.join(projectDir(slug), "assets", "mailer");
   await fs.promises.mkdir(dir, { recursive: true });

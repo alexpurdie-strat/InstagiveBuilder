@@ -1,4 +1,4 @@
-/* The print PDF, read in the browser with pdf.js: each page inside its TrimBox as a JPEG, the printed text, and
+/* The print PDF, read in the browser with pdf.js: each page inside its trim as a JPEG, the printed text, and
    the brand guess (logo crop and main color). The geometry, text layout and logo finding are the shared code the
    server uses; only the reading of the page differs (poppler there, pdf.js here). */
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -11,6 +11,7 @@ import { guessOrg } from "../../shared/extract.ts";
 import { HttpError, baseName, cleanRel } from "../../shared/files.ts";
 import type { JobCtx } from "../../shared/jobs.ts";
 import { blocksFromRuns, pageText, runsFromItems, trimCrop, trimInches, vocabOf, type Box, type PageBoxes, type TextBlocks, type TextRun } from "../../shared/pdftext.ts";
+import { marksNote, pageBoxes, trimLabel } from "../../shared/trimmarks.ts";
 import { canvasOf, ctx2d, release, toBlob } from "./media.ts";
 import { BASE, inProject, writeAsset } from "./projects.ts";
 import { vfs } from "./vfs.ts";
@@ -39,7 +40,7 @@ async function open(blob: Blob): Promise<PDFDocumentProxy> {
 }
 
 /* pdf.js draws the page's visible box and doesn't say where the trim is, so pdf-lib reads the TrimBox. When it
-   can't, the page is used whole. */
+   can't, the page's crop marks are looked for, and failing those the page is used whole. */
 async function trimBoxes(blob: Blob): Promise<(Box | null)[]> {
   if (blob.size > 300e6) return [];
   try {
@@ -60,17 +61,36 @@ async function trimBoxes(blob: Blob): Promise<(Box | null)[]> {
 
 interface Page { b: PageBoxes; page: PDFPageProxy }
 
+/* Where a file's pages are cut, by the file: the import and the logo finder read the same PDF in turn */
+const boxMemo = new Map<string, Map<number, PageBoxes>>();
+
+/* Where each page is cut: its TrimBox when the file has one inside the page, else its crop marks, else the whole
+   page. For the marks the page is drawn small and whole (shared/trimmarks.ts). */
 async function readPages(blob: Blob, doc: PDFDocumentProxy, max = Infinity): Promise<Page[]> {
-  const trims = await trimBoxes(blob);
+  const key = `${doc.fingerprints[0]}/${doc.numPages}/${blob.size}`;
+  let memo = boxMemo.get(key);
+  if (!memo) {
+    boxMemo.set(key, (memo = new Map()));
+    for (const k of boxMemo.keys()) { if (boxMemo.size <= 6) break; boxMemo.delete(k); }
+  }
+  let trims: (Box | null)[] | null = null;
   const out: Page[] = [];
   for (let n = 1; n <= Math.min(doc.numPages, max); n++) {
     const page = await doc.getPage(n);
-    const [x0, y0, x1, y1] = page.view;
-    const media: Box = { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
-    const t = trims[n - 1];
-    /* a trim that misses the drawn page is no use */
-    const trim = t && Math.min(t.x1, media.x1) - Math.max(t.x0, media.x0) > 1 && Math.min(t.y1, media.y1) - Math.max(t.y0, media.y0) > 1 ? t : media;
-    out.push({ b: { page: n, media, trim, rot: ((page.rotate % 360) + 360) % 360 }, page });
+    let b = memo.get(n);
+    if (!b) {
+      trims ??= await trimBoxes(blob);
+      const [x0, y0, x1, y1] = page.view;
+      const media: Box = { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) };
+      b = await pageBoxes(n, media, trims[n - 1], page.rotate, async (whole, dpi) => {
+        const canvas = await draw(page, dpi, trimCrop(whole, dpi));
+        const img = ctx2d(canvas, true).getImageData(0, 0, canvas.width, canvas.height);
+        release(canvas);
+        return { w: img.width, h: img.height, px: img.data, bpp: 4 };
+      });
+      memo.set(n, b);
+    }
+    out.push({ b: structuredClone(b), page });
   }
   if (!out.length) throw new Error("The PDF has no pages.");
   return out;
@@ -122,9 +142,9 @@ export async function processPdf(slug: string, source: string, ctx: JobCtx): Pro
     ctx.setSteps([...pages.map((p) => pageLabel(p.b.page)), PDF_TEXT, PDF_DONE]);
     for (const { b } of pages) {
       const t = trimInches(b);
-      ctx.log(`Page ${b.page}: page box ${r2(b.media.x0)} ${r2(b.media.y0)} ${r2(b.media.x1)} ${r2(b.media.y1)}, TrimBox ${r2(b.trim.x0)} ${r2(b.trim.y0)} ${r2(b.trim.x1)} ${r2(b.trim.y1)} (${t.w}×${t.h} in)${b.rot ? `, rotated ${b.rot}°` : ""}`);
+      ctx.log(`Page ${b.page}: page box ${r2(b.media.x0)} ${r2(b.media.y0)} ${r2(b.media.x1)} ${r2(b.media.y1)}, ${trimLabel(b)} ${r2(b.trim.x0)} ${r2(b.trim.y0)} ${r2(b.trim.x1)} ${r2(b.trim.y1)} (${t.w}×${t.h} in)${b.rot ? `, rotated ${b.rot}°` : ""}`);
     }
-    ctx.done(PDF_READ, `${pages.length} page${pages.length === 1 ? "" : "s"}`);
+    ctx.done(PDF_READ, `${pages.length} page${pages.length === 1 ? "" : "s"}${marksNote(pages.map((p) => p.b))}`);
 
     const pdfBase = baseName(src);
     const out: PdfPage[] = [];
