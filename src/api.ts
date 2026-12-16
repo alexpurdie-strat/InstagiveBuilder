@@ -1,0 +1,70 @@
+import type { CopyFilesReq, TranscribeReq, ScanSiteReq, SiteScan,
+  BurnQrReq, CreateProjectReq, EnvInfo, ExportReq, Job, PdfReq, PosterReq, ProjectSummary, QrReq, QrResult, VideoReq,
+} from "../shared/api.ts";
+import type { AssetInfo, Project } from "../shared/schema.ts";
+
+async function json<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try { const b = await res.json(); if (b?.error) msg = b.error; } catch { /* not json */ }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+const post = <T>(url: string, body: unknown) =>
+  fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => json<T>(r));
+const P = (slug: string) => `/api/projects/${encodeURIComponent(slug)}`;
+
+export const api = {
+  env: () => fetch("/api/env").then((r) => json<EnvInfo>(r)),
+  list: () => fetch("/api/projects").then((r) => json<{ projects: ProjectSummary[] }>(r)),
+  create: (req: CreateProjectReq) => post<Project>("/api/projects", req),
+  get: (slug: string) => fetch(P(slug)).then((r) => json<Project>(r)),
+  save: (p: Project) =>
+    fetch(P(p.slug), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(p) }).then((r) => json<{ updatedAt: string }>(r)),
+  remove: (slug: string) => fetch(P(slug), { method: "DELETE" }).then((r) => json<{ ok: true }>(r)),
+  video: (slug: string, req: VideoReq) => post<{ job: Job }>(P(slug) + "/video", req),
+  poster: (slug: string, req: PosterReq) => post<{ asset: AssetInfo }>(P(slug) + "/poster", req),
+  pdf: (slug: string, req: PdfReq) => post<{ job: Job }>(P(slug) + "/pdf", req),
+  qr: (slug: string, req: QrReq) => post<QrResult>(P(slug) + "/qr", req),
+  burnQr: (slug: string, req: BurnQrReq) => post<{ asset: AssetInfo }>(P(slug) + "/burn-qr", req),
+  transcribe: (slug: string, req: TranscribeReq) => post<{ job: Job }>(P(slug) + "/transcribe", req),
+  copyFiles: (slug: string, req: CopyFilesReq) => post<{ assets: AssetInfo[] }>(P(slug) + "/copy-files", req),
+  scanSite: (slug: string, req: ScanSiteReq) => post<SiteScan>(P(slug) + "/scan-site", req),
+  exportSite: (slug: string, req: ExportReq) => post<{ job: Job }>(P(slug) + "/export", req),
+  job: (id: string) => fetch(`/api/jobs/${encodeURIComponent(id)}`).then((r) => json<Job>(r)),
+  reveal: (path: string) => post<{ ok: true }>("/api/reveal", { path }),
+
+  /* Raw-body upload with progress */
+  upload(slug: string, file: File, dir?: string, onProgress?: (f: number) => void): Promise<{ asset: AssetInfo }> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const q = new URLSearchParams({ name: file.name });
+      if (dir) q.set("dir", dir);
+      xhr.open("POST", `${P(slug)}/upload?${q}`);
+      xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+      xhr.onload = () => {
+        try {
+          const body = JSON.parse(xhr.responseText || "{}");
+          if (xhr.status >= 400) reject(new Error(body.error || xhr.statusText)); else resolve(body);
+        } catch (e) { reject(e); }
+      };
+      xhr.onerror = () => reject(new Error("Upload failed"));
+      xhr.send(file);
+    });
+  },
+};
+
+export async function waitJob<R>(id: string, onUpdate?: (j: Job<R>) => void): Promise<Job<R>> {
+  for (;;) {
+    const j = await api.job(id);
+    onUpdate?.(j as Job<R>);
+    if (j.status === "done") return j as Job<R>;
+    if (j.status === "error") throw Object.assign(new Error(j.error || "Job failed"), { job: j });
+    await new Promise((r) => setTimeout(r, 450));
+  }
+}
+
+export const fileUrl = (slug: string, path: string | null | undefined) =>
+  path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : `/files/${encodeURIComponent(slug)}/${path}`) : "";

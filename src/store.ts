@@ -1,0 +1,106 @@
+/* Project state: one mutable-by-recipe document with autosave and undo/redo. */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { EnvInfo } from "../shared/api.ts";
+import type { Project, StepId } from "../shared/schema.ts";
+import { validate, type Issue } from "../shared/validate.ts";
+import { api } from "./api.ts";
+
+export type SaveState = "idle" | "saving" | "saved" | "error";
+export type Recipe = (draft: Project) => void;
+
+export function useProjectStore(slug: string) {
+  const ref = useRef<Project | null>(null);
+  const past = useRef<Project[]>([]);
+  const future = useRef<Project[]>([]);
+  const lastKey = useRef({ key: "", t: 0 });
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [, force] = useState(0);
+  const [save, setSave] = useState<SaveState>("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  const persist = useCallback((p: Project) => {
+    clearTimeout(timer.current);
+    setSave("saving");
+    timer.current = setTimeout(() => {
+      api.save(p).then(() => setSave("saved")).catch((e) => { setSave("error"); setError(e.message); });
+    }, 450);
+  }, []);
+
+  useEffect(() => {
+    ref.current = null; past.current = []; future.current = []; force((x) => x + 1);
+    api.get(slug).then((p) => { ref.current = p; force((x) => x + 1); }).catch((e) => setError(e.message));
+  }, [slug]);
+
+  /* key coalesces rapid edits to one field into a single undo step */
+  const update = useCallback((recipe: Recipe, key = "") => {
+    const prev = ref.current;
+    if (!prev) return;
+    const next = structuredClone(prev);
+    recipe(next);
+    const now = Date.now();
+    if (!(key && key === lastKey.current.key && now - lastKey.current.t < 900)) {
+      past.current.push(prev);
+      if (past.current.length > 150) past.current.shift();
+    }
+    lastKey.current = { key, t: now };
+    future.current = [];
+    ref.current = next;
+    force((x) => x + 1);
+    persist(next);
+  }, [persist]);
+
+  /* Server results (assets) and QA runs that shouldn't create an undo step; `save` also persists */
+  const patchQuiet = useCallback((recipe: Recipe, save = false) => {
+    const prev = ref.current; if (!prev) return;
+    const next = structuredClone(prev); recipe(next); ref.current = next; force((x) => x + 1);
+    if (save) persist(next);
+  }, [persist]);
+
+  const undo = useCallback(() => {
+    const p = past.current.pop(); if (!p || !ref.current) return;
+    future.current.push(ref.current); ref.current = p; lastKey.current = { key: "", t: 0 }; force((x) => x + 1); persist(p);
+  }, [persist]);
+  const redo = useCallback(() => {
+    const p = future.current.pop(); if (!p || !ref.current) return;
+    past.current.push(ref.current); ref.current = p; force((x) => x + 1); persist(p);
+  }, [persist]);
+
+  return {
+    project: ref.current, update, patchQuiet, undo, redo,
+    canUndo: past.current.length > 0, canRedo: future.current.length > 0,
+    save, error,
+  };
+}
+
+export interface EditorCtx {
+  project: Project;
+  slug: string;
+  update: (r: Recipe, key?: string) => void;
+  patchQuiet: (r: Recipe, save?: boolean) => void;
+  issues: Issue[];
+  env: EnvInfo | null;
+  step: StepId;
+  select: (s: StepId) => void;
+  toast: (msg: string) => void;
+  autofill: (tab?: "website" | "mailer" | "stories", url?: string) => void;
+}
+export const Ctx = createContext<EditorCtx | null>(null);
+export function useEd(): EditorCtx {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("No editor context");
+  return c;
+}
+export function useIssues(project: Project | null) {
+  return useMemo(() => (project ? validate(project) : []), [project]);
+}
+
+/* Read/write a value at a dotted path inside the config */
+export function getIn(obj: any, path: string): any {
+  return path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj);
+}
+export function setIn(obj: any, path: string, value: any) {
+  const ks = path.split(".");
+  let o = obj;
+  for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]];
+  o[ks[ks.length - 1]] = value;
+}

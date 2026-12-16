@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 64" width="540" height="128">
+  <!-- Hollowbrook Community Fund (fictional): one-color white logo, for dark backgrounds -->
+  <defs>
+    <clipPath id="c"><circle cx="32" cy="32" r="28.5"/></clipPath>
+    <mask id="m"><rect width="64" height="64" fill="#fff"/><path d="M4 52C14 46 22 54 32 49S48 45 60 50" fill="none" stroke="#000" stroke-width="3.2" stroke-linecap="round"/></mask>
+  </defs>
+  <circle cx="32" cy="32" r="29.5" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>
+  <g clip-path="url(#c)">
+    <circle cx="42" cy="21" r="7" fill="#FFFFFF"/>
+    <path d="M0 44C10 32 20 30 31 38C38 32 48 29 64 36V64H0Z" fill="#FFFFFF" mask="url(#m)"/>
+  </g>
+  <text x="76" y="35" font-family="'Avenir Next', Avenir, 'Helvetica Neue', Arial, sans-serif" font-weight="700" font-size="28" letter-spacing="-0.3" fill="#FFFFFF">Hollowbrook</text>
+  <text x="77" y="54" font-family="'Avenir Next', Avenir, 'Helvetica Neue', Arial, sans-serif" font-weight="600" font-size="11.5" letter-spacing="3.2" fill="#FFFFFF">COMMUNITY FUND</text>
+</svg>

@@ -1,0 +1,33 @@
+{
+  "name": "instagive-builder",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Journey builder for Instagive: printed mailer, QR, story videos, donation page, checkout and thank-you, exported as a static bundle.",
+  "scripts": {
+    "dev": "vite",
+    "start": "vite --open",
+    "typecheck": "tsc --noEmit",
+    "seed:komen": "node scripts/seed-komen.ts",
+    "seed:blank": "node scripts/seed-blank.ts",
+    "setup:transcribe": "node scripts/setup-transcribe.ts",
+    "build:sample-mailer": "node scripts/build-sample-mailer.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

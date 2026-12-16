@@ -1,0 +1,15 @@
+node_modules/
+projects/
+exports/
+dist/
+.DS_Store
+*.log
+models/
+
+# Holds one client's campaign copy. Kept on this computer, never in the repository.
+scripts/seed-komen.ts
+
+# Local settings and secrets
+.claude/settings.local.json
+.env
+.env.*

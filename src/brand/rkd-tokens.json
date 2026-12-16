@@ -1,0 +1,209 @@
+{
+  "$meta": {
+    "name": "RKD Group",
+    "version": "1.0.0",
+    "source": "Figma: RKD — Brand Identity Working › Brand Guidelines (version 1)",
+    "tagline": "Generosity without limits",
+    "positioning": "For ambitious nonprofits, RKD is the Generosity Engine that brings creative, fundraising, technology, and intelligence together."
+  },
+  "color": {
+    "primary": {
+      "inspire-red": {
+        "value": "#FF0040",
+        "name": "Inspire Red",
+        "cmyk": "C00 M100 Y71 K00",
+        "figmaStyle": "RKD - red 1"
+      },
+      "editorial-black": {
+        "value": "#1D1B1D",
+        "name": "Editorial Black",
+        "cmyk": "C05 M12 Y05 K88",
+        "figmaStyle": "RKD - black"
+      },
+      "warmth": {
+        "value": "#FEFDF1",
+        "name": "Warmth",
+        "cmyk": "C00 M00 Y05 K00",
+        "figmaStyle": "RKD - yellow 1 - 20%"
+      },
+      "clarity-blue": {
+        "value": "#B9E5FB",
+        "name": "Clarity Blue",
+        "cmyk": "C25 M01 Y00 K00",
+        "figmaStyle": "RKD - blue 1"
+      }
+    },
+    "supporting": {
+      "spark": {
+        "value": "#FBF3B9",
+        "name": "Spark",
+        "cmyk": "C02 M01 Y33 K00",
+        "figmaStyle": "RKD - yellow 1"
+      },
+      "legacy-red": {
+        "value": "#6B0E0E",
+        "name": "Legacy Red",
+        "cmyk": "C32 M98 Y96 K48",
+        "figmaStyle": "RKD - red 2"
+      },
+      "calm-blue": {
+        "value": "#61A3C2",
+        "name": "Calm Blue",
+        "cmyk": "C62 M23 Y15 K00",
+        "figmaStyle": "RKD - blue 2"
+      },
+      "impact-yellow": {
+        "value": "#E8DD41",
+        "name": "Impact Yellow",
+        "cmyk": "C11 M04 Y88 K00",
+        "figmaStyle": "RKD - yellow 2"
+      }
+    },
+    "$usage": "Primary colors carry the majority of the visual system. Secondary and tertiary (supporting) tones are used selectively to introduce emphasis, warmth, contrast and energy; no single accent should overpower the identity. Body text and web buttons use only acceptable (WCAG AA) text pairs; lower-contrast pairs are fine for non-reading brand elements."
+  },
+  "typography": {
+    "family": {
+      "serif": {
+        "value": "\"GT Alpina\", \"Times New Roman\", Times, serif",
+        "name": "GT Alpina",
+        "fallback": "Times New Roman",
+        "usage": "Headlines, callouts, long-form moments"
+      },
+      "sans": {
+        "value": "\"Early Sans\", Arial, Helvetica, sans-serif",
+        "name": "Early Sans",
+        "fallback": "Arial",
+        "usage": "Body copy, subheads, supporting information"
+      },
+      "accent": {
+        "value": "\"GT Alpina TW\", \"Courier New\", Courier, monospace",
+        "name": "GT Alpina TW",
+        "fallback": "Courier New",
+        "usage": "Eyebrows, captions, labels, small accents (use sparingly)"
+      }
+    },
+    "roles": {
+      "headline": {
+        "value": "90px",
+        "family": "serif",
+        "style": "Thin",
+        "weight": "100",
+        "lineHeight": "1.01",
+        "letterSpacing": "0",
+        "case": "uppercase"
+      },
+      "intro": {
+        "value": "36px",
+        "family": "serif",
+        "style": "Light",
+        "weight": "300",
+        "lineHeight": "1.15",
+        "letterSpacing": "0",
+        "case": "none"
+      },
+      "eyebrow": {
+        "value": "18px",
+        "family": "accent",
+        "style": "Medium",
+        "weight": "500",
+        "lineHeight": "1.2",
+        "letterSpacing": "0.06em",
+        "case": "uppercase"
+      },
+      "subhead": {
+        "value": "20px",
+        "family": "sans",
+        "style": "Bold",
+        "weight": "700",
+        "lineHeight": "1.43",
+        "letterSpacing": "0",
+        "case": "none"
+      },
+      "body": {
+        "value": "24px",
+        "family": "sans",
+        "style": "Regular",
+        "weight": "400",
+        "lineHeight": "1.25",
+        "letterSpacing": "0",
+        "case": "none"
+      },
+      "caption": {
+        "value": "14px",
+        "family": "accent",
+        "style": "Regular",
+        "weight": "400",
+        "lineHeight": "0.94",
+        "letterSpacing": "0.2em",
+        "case": "uppercase"
+      }
+    },
+    "$usage": "Sizes are measured from the 1920×1080 guide pages; scale proportionally for other formats. GT Alpina, Early Sans and GT Alpina TW are licensed fonts. In Microsoft Office, use Times New Roman, Arial and Courier New instead."
+  },
+  "space": {
+    "1": {
+      "value": "4px"
+    },
+    "2": {
+      "value": "8px"
+    },
+    "3": {
+      "value": "12px"
+    },
+    "4": {
+      "value": "16px"
+    },
+    "5": {
+      "value": "24px"
+    },
+    "6": {
+      "value": "32px"
+    },
+    "7": {
+      "value": "48px"
+    },
+    "8": {
+      "value": "64px"
+    },
+    "9": {
+      "value": "96px"
+    }
+  },
+  "logo": {
+    "mark": {
+      "file": "assets/logos/rkd-mark.svg",
+      "usage": "The identity in its most concise form. Use it freely across most branded applications."
+    },
+    "mark-reversed": {
+      "file": "assets/logos/rkd-mark-reversed.svg",
+      "usage": "Reversed mark (Warmth) for darker or saturated backgrounds"
+    },
+    "signature": {
+      "file": "assets/logos/rkd-signature.svg",
+      "usage": "Mark plus the \"Group\" descriptor. Use it when introducing the brand, in formal communications, or wherever extra identification helps."
+    },
+    "signature-reversed": {
+      "file": "assets/logos/rkd-signature-reversed.svg",
+      "usage": "Reversed signature for darker or saturated backgrounds"
+    },
+    "clearspace": "Equal to the width of the mark on all sides",
+    "color": "Use the dark mark on lighter brand colors and the reversed mark on darker or more saturated backgrounds. On photography, choose the version that separates most clearly, and avoid busy areas.",
+    "avatar": "The mark sits in a circular field: Editorial Black on Warmth Yellow, or the inverse.",
+    "verticals": "Vertical lockups pair the unchanged mark with a category name in Söhne Schmal Halbfett, aligned to the baseline and spaced three RKD dot-diameters from the mark. Don't resize or restyle the vertical name on its own.",
+    "cobrand": "Co-branded lockups pair the RKD Group mark and a partner logo, divided by a forward slash at a consistent distance (2.5×). Partner size can flex optically.",
+    "misuse": [
+      "Do not recolor: approved brand colors only, and the mark and logotype always match",
+      "Do not distort: scale uniformly and keep it upright",
+      "Do not add effects, textures or shadows",
+      "Do not alter, reorder or replace parts of a lockup"
+    ]
+  },
+  "verticals": [
+    "Animal Impact",
+    "Food Banks",
+    "Health and Hospitals",
+    "Humanitarian",
+    "Rescue Missions",
+    "Salvation Army"
+  ]
+}
