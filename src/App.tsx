@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClientSummary, EnvInfo, ProjectSummary } from "../shared/api.ts";
 import { stageOf, type StepId } from "../shared/schema.ts";
 import { isPublishedUrl, stepForPath } from "../shared/validate.ts";
-import { api, clientFileUrl, fileUrl } from "./api.ts";
+import { WEB, api, clientFileUrl, fileUrl, previewUrl } from "./api.ts";
 import rkdMark from "./brand/rkd-mark.svg";
 import { Editor } from "./editors/index.tsx";
 import { Icon, revealField } from "./fields.tsx";
@@ -10,6 +10,7 @@ import { JourneyRail } from "./JourneyRail.tsx";
 import { Preview } from "./Preview.tsx";
 import { Ctx, nav, useIssues, useProjectStore, type EditorCtx } from "./store.ts";
 import { AutofillModal, type AutofillTab } from "./Autofill.tsx";
+import { canClearWhite } from "../shared/whiteout.ts";
 import { DitherFog } from "./DitherFog.tsx";
 import { version } from "../package.json";
 import { ACCEPT, Start, StartBlank, fileKind, fileSize, filesSummary, isPdfFile, isUsableFile, pendingClient, pendingFiles, pendingSite, provisionalName } from "./Start.tsx";
@@ -102,10 +103,10 @@ function Home({ env, toast }: { env: EnvInfo | null; toast: (m: string) => void 
   const ORDER = ["Print PDF", "Logo", "Video", "Transcript"];
   const shown = [...files].sort((a, b) => ORDER.indexOf(fileKind(a)) - ORDER.indexOf(fileKind(b)));
   const remove = async (p: ProjectSummary) => {
-    if (!confirm(`Delete “${p.name}”? It moves to projects/.trash, so you can restore it from there.`)) return;
+    if (!confirm(WEB ? `Delete “${p.name}”? It’s kept only in this browser, so this can’t be undone.` : `Delete “${p.name}”? It moves to projects/.trash, so you can restore it from there.`)) return;
     await api.remove(p.slug).catch((e) => toast(e.message)); load();
   };
-  const missing = ([["ffmpeg", env?.ffmpeg], ["ffprobe", env?.ffprobe], ["poppler", env?.poppler], ["zip", env?.zip]] as const).filter(([, ok]) => ok === false).map(([n]) => n);
+  const missing = WEB ? [] : ([["ffmpeg", env?.ffmpeg], ["ffprobe", env?.ffprobe], ["poppler", env?.poppler], ["zip", env?.zip]] as const).filter(([, ok]) => ok === false).map(([n]) => n);
   return (
     <div className="home" onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={(e) => { if (!e.relatedTarget) setDrag(false); }}
       onDrop={(e) => { e.preventDefault(); setDrag(false); add([...e.dataTransfer.files]); }}>
@@ -146,9 +147,11 @@ function Home({ env, toast }: { env: EnvInfo | null; toast: (m: string) => void 
           </div>
           <button className="textlink" disabled={busy} onClick={() => setFiles([])}>Clear the list</button>
         </>}
+        {WEB && document.documentElement.dataset.igFiles === "off" && <p className="envnote">{Icon.warn}<span>This browser is blocking the storage Instagive keeps campaigns in. Leave private browsing, or open the page in Chrome, Edge or Safari.</span></p>}
         {missing.length > 0 && <p className="envnote">{Icon.warn}<span>Not installed on this computer: {missing.join(", ")}. Some files can’t be read until it is. See the README.</span></p>}
         {list && list.length > 0 && <section className="recent">
           <h2 className="eyebrow"><span>Campaigns</span></h2>
+          {WEB && <p className="muted keptnote">Kept in this browser on this computer. Download the zip from the Export step to hand a campaign on.</p>}
           <div className="cards">
             {list.map((p) => (
               <div key={p.slug} className="pcard" role="button" tabIndex={0} onClick={() => go(p.slug)} onKeyDown={(e) => e.key === "Enter" && go(p.slug)} style={{ cursor: "pointer" }}>
@@ -217,6 +220,22 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
     return () => removeEventListener("keydown", on);
   }, [undo, redo]);
 
+  /* The compact mark sits over video, so a white box around it is cleared: whenever a mark made of pixels is
+     set, however it got there. The file as supplied stays in the campaign. */
+  const mark = project?.config.brand.mark ?? null;
+  const marksSeen = useRef(new Set<string>());
+  useEffect(() => {
+    if (!mark || !canClearWhite(mark) || marksSeen.current.has(`${slug}/${mark}`)) return;
+    marksSeen.current.add(`${slug}/${mark}`);
+    api.clearWhite(slug, mark).then((r) => {
+      if (!r.changed) return;
+      store.patchQuiet((d) => {
+        d.assets[r.asset.path] = r.asset;
+        if (d.config.brand.mark === mark) d.config.brand.mark = r.asset.path;
+      }, true);
+    }).catch(() => {});
+  }, [slug, mark]);
+
   /* The QR code makes itself: once the published URL is a real address, and again whenever that changes.
      If it fails, the QR step still has its Generate button. */
   const pub = project?.config.build.baseUrl ?? "", qr = project?.config.qr;
@@ -254,7 +273,7 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
           <button className="btn icon ghost" title="Undo (⌘Z)" aria-label="Undo" disabled={!store.canUndo} onClick={undo}>{Icon.undo}</button>
           <button className="btn icon ghost" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!store.canRedo} onClick={redo}>{Icon.redo}</button>
           <button className="btn" onClick={() => autofill()}>{Icon.wand}Autofill</button>
-          <a className="btn" href={`/preview/${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer">{Icon.ext}Open preview</a>
+          <a className="btn" href={previewUrl(slug)} target="_blank" rel="noreferrer">{Icon.ext}Open preview</a>
           <button className="btn primary" onClick={() => select("publish")}>{Icon.ship}Export{errs ? <span className="badge err" style={{ marginLeft: 2 }}>{errs}</span> : null}</button>
         </div>
         <div className={`work${stageOf(step) === "mailer" ? " wide-editor" : ""}`}>

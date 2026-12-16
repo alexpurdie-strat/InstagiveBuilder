@@ -398,6 +398,7 @@ button.textlink{cursor:pointer}
 .recent{width:100%;margin-top:72px}
 .recent > .eyebrow{display:flex;align-items:center;gap:4px;margin:0 0 20px}
 .recent > .eyebrow span{padding:2px 10px 2px 14px;background:var(--warmth);border-radius:var(--r)} /* keeps the dither out of the letters */
+.recent > .keptnote{display:table;margin:-12px 0 20px;padding:2px 10px 2px 14px;background:var(--warmth);border-radius:var(--r);font-size:13px;text-align:left}
 .recent > .eyebrow::before,.recent > .eyebrow::after{content:"";flex:1;height:1px;background:var(--k28)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(264px,300px));justify-content:center;gap:16px}
 /* saved clients: one quiet row each, a click starts a campaign for that client */

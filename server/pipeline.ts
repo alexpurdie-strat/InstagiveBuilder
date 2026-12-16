@@ -9,14 +9,19 @@ import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 import QRCode from "qrcode";
-import type { QRCode as QRSymbol } from "qrcode";
 import type { AssetInfo, ProcessInfo, VideoProbe } from "../shared/schema.ts";
 import type {
   BurnQrReq, Job, JobStep, PdfPage, PdfReq, PdfResult, PosterReq, QrReq, QrResult, VideoReq, VideoResult,
 } from "../shared/api.ts";
-import { slugify } from "../shared/rich.ts";
-import { decodeEntities } from "../shared/extract.ts";
-import { HttpError, exists, projectDir, registerAsset, resolveInProject, toRel } from "./projects.ts";
+import { assetKind, baseName, sanitizeName, svgSize, uploadDir } from "../shared/files.ts";
+import { canClearWhite, clearWhiteEdges } from "../shared/whiteout.ts";
+import { jobRunner, type JobCtx } from "../shared/jobs.ts";
+import { pageText, parseBboxLayout, trimCrop, trimInches, type Box, type PageBoxes, type TextBlocks } from "../shared/pdftext.ts";
+import { checkQr, qrPlacement, qrRoundedSvg, qrSquareSvg } from "../shared/qrsvg.ts";
+import { HttpError, exists, projectDir, readJson, registerAsset, resolveInProject, toRel } from "./projects.ts";
+
+export { assetKind, sanitizeName, svgSize, trimCrop };
+export type { PageBoxes };
 
 /* ---------- processes ---------- */
 
@@ -95,17 +100,6 @@ export function hasBinary(cmd: string, args: string[]): Promise<boolean> {
 
 /* ---------- probing ---------- */
 
-const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif"]);
-const VIDEO_EXT = new Set(["mp4", "m4v", "mov", "webm", "mkv", "avi"]);
-export function assetKind(file: string): AssetInfo["kind"] {
-  const ext = path.extname(file).slice(1).toLowerCase();
-  if (ext === "svg") return "svg";
-  if (ext === "pdf") return "pdf";
-  if (IMAGE_EXT.has(ext)) return "image";
-  if (VIDEO_EXT.has(ext)) return "video";
-  return "other";
-}
-
 interface FullProbe { probe: VideoProbe; rotation: number }
 
 async function probeFull(file: string): Promise<FullProbe> {
@@ -139,26 +133,6 @@ async function probeFull(file: string): Promise<FullProbe> {
 
 export async function probe(file: string): Promise<VideoProbe> {
   return (await probeFull(file)).probe;
-}
-
-/* width/height from an SVG's attributes, falling back to the viewBox */
-export function svgSize(text: string): { w: number; h: number } | null {
-  const tag = /<svg\b[^>]*>/i.exec(text)?.[0];
-  if (!tag) return null;
-  const attr = (n: string) => new RegExp(`\\s${n}\\s*=\\s*["']([^"']*)["']`, "i").exec(tag)?.[1];
-  const num = (s?: string) => {
-    if (!s) return 0;
-    const m = /^\s*([\d.]+)\s*(px)?\s*$/i.exec(s);
-    return m ? Number(m[1]) : 0;
-  };
-  let w = num(attr("width")), h = num(attr("height"));
-  const vb = attr("viewBox")?.trim().split(/[\s,]+/).map(Number);
-  if (vb && vb.length === 4 && vb.every(Number.isFinite)) {
-    if (!w && !h) { w = vb[2]; h = vb[3]; }
-    else if (!w && vb[3]) w = (h * vb[2]) / vb[3];
-    else if (!h && vb[2]) h = (w * vb[3]) / vb[2];
-  }
-  return w && h ? { w: Math.round(w * 100) / 100, h: Math.round(h * 100) / 100 } : null;
 }
 
 /* Pixel size of a raster image via ffprobe */
@@ -223,83 +197,10 @@ async function isFaststart(file: string): Promise<boolean> {
 
 /* ---------- jobs ---------- */
 
-export interface JobCtx {
-  job: Job;
-  start(label: string, detail?: string): void;
-  done(label: string, detail?: string): void;
-  skip(label: string, detail?: string): void;
-  setSteps(labels: string[]): void; // replaces steps that haven't started yet
-  progress(p: number): void;
-  log(line: string): void;
-}
-
-const jobs = new Map<string, Job>();
-const LOG_LINES = 60;
-const MAX_CONCURRENT = 2;
-let running = 0;
-const queue: (() => void)[] = [];
-
-export const getJob = (id: string) => jobs.get(id);
-
-function pruneJobs() {
-  const cutoff = Date.now() - 2 * 3600_000;
-  for (const [id, j] of jobs) if (j.finishedAt && Date.parse(j.finishedAt) < cutoff) jobs.delete(id);
-}
-
-export function startJob<R>(kind: Job["kind"], labels: string[], fn: (ctx: JobCtx) => Promise<R>): Job<R> {
-  pruneJobs();
-  const job: Job<R> = {
-    id: `${kind}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`,
-    kind, status: "queued",
-    steps: labels.map((label) => ({ label, status: "pending" })),
-    progress: 0, log: [], startedAt: new Date().toISOString(),
-  };
-  jobs.set(job.id, job);
-  const find = (label: string): JobStep => {
-    let s = job.steps.find((x) => x.label === label);
-    if (!s) { s = { label, status: "pending" }; job.steps.push(s); }
-    return s;
-  };
-  const ctx: JobCtx = {
-    job,
-    start(label, detail) { const s = find(label); s.status = "running"; if (detail) s.detail = detail; job.progress = 0; },
-    done(label, detail) { const s = find(label); s.status = "done"; if (detail !== undefined) s.detail = detail; job.progress = 1; },
-    skip(label, detail) { const s = find(label); s.status = "skipped"; if (detail !== undefined) s.detail = detail; },
-    setSteps(next) {
-      const kept = job.steps.filter((s) => s.status !== "pending");
-      job.steps = [...kept, ...next.filter((l) => !kept.some((k) => k.label === l)).map((label) => ({ label, status: "pending" as const }))];
-    },
-    progress(p) { job.progress = Math.max(0, Math.min(1, Number.isFinite(p) ? p : 0)); },
-    log(line) {
-      job.log.push(line.length > 400 ? line.slice(0, 400) + "…" : line);
-      if (job.log.length > LOG_LINES) job.log.splice(0, job.log.length - LOG_LINES);
-    },
-  };
-  const exec = async () => {
-    running++;
-    job.status = "running";
-    try {
-      job.result = await fn(ctx);
-      job.status = "done";
-      job.progress = 1;
-    } catch (e) {
-      const msg = (e as Error)?.message || String(e);
-      job.status = "error";
-      job.error = msg;
-      const s = job.steps.find((x) => x.status === "running");
-      if (s) { s.status = "error"; s.detail = msg.split("\n")[0].slice(0, 300); }
-      ctx.log(`Error: ${msg}`);
-      console.error(`[instagive] ${job.kind} job ${job.id} failed: ${msg}`);
-    } finally {
-      job.finishedAt = new Date().toISOString();
-      running--;
-      queue.shift()?.();
-    }
-  };
-  if (running < MAX_CONCURRENT) void exec();
-  else queue.push(() => void exec());
-  return job;
-}
+const runner = jobRunner(2);
+export const getJob = runner.getJob;
+export const startJob = runner.startJob;
+export type { JobCtx };
 
 /* ffmpeg -progress pipe:1 parser: out_time_us against the expected duration (seconds) */
 function progressParser(ctx: JobCtx, durationSec: number) {
@@ -325,33 +226,8 @@ const describe = (p: VideoProbe) =>
   `${p.codec || "?"} ${p.width}×${p.height} ${p.pixFmt || ""}, ${fmtS(p.duration)}${p.hasAudio ? `, audio ${p.audioCodec || "?"}` : ", no audio"}`.replace(/\s+,/g, ",");
 
 const stamp = () => Date.now().toString(36);
-const baseName = (rel: string) => slugify(path.basename(rel, path.extname(rel)));
 
 /* ---------- uploads ---------- */
-
-const DEFAULT_DIR: Record<AssetInfo["kind"], string> = {
-  image: "assets/images", svg: "assets/images", video: "uploads", pdf: "uploads", other: "uploads",
-};
-
-export function sanitizeName(name: string): string {
-  const base = path.basename(String(name || "").replace(/\\/g, "/"));
-  const ext = path.extname(base).toLowerCase().replace(/[^a-z0-9.]/g, "");
-  const stem = path.basename(base, path.extname(base))
-    .normalize("NFKD").replace(/[̀-ͯ]/g, "")
-    .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 80);
-  return (stem || "file") + ext;
-}
-
-function uploadDir(dirParam: string | null, kind: AssetInfo["kind"]): string {
-  if (!dirParam) return DEFAULT_DIR[kind];
-  const clean = dirParam.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-  const segs = clean.split("/").filter(Boolean);
-  if (!segs.length) return DEFAULT_DIR[kind];
-  if (segs.some((s) => s === ".." || s.startsWith(".") || !/^[A-Za-z0-9._-]+$/.test(s)))
-    throw new HttpError(400, `Bad upload folder “${dirParam}”.`);
-  const rel = segs.join("/");
-  return /^(assets|uploads|qr)(\/|$)/.test(rel) ? rel : `assets/${rel}`;
-}
 
 /* Hard-link the finished temp file to the first free name (name, name-2, name-3, …): never overwrites. */
 async function claimName(tmp: string, dir: string, name: string): Promise<string> {
@@ -585,9 +461,6 @@ export async function makePoster(slug: string, body: any): Promise<{ asset: Asse
 
 /* ---------- print PDF ---------- */
 
-interface Box { x0: number; y0: number; x1: number; y1: number }
-export interface PageBoxes { page: number; media: Box; trim: Box; rot: number }
-
 export async function readPdfBoxes(src: string): Promise<PageBoxes[]> {
   const info = await run("pdfinfo", [src]);
   const pages = Number(/^Pages:\s+(\d+)/m.exec(info.stdout)?.[1]);
@@ -609,72 +482,24 @@ export async function readPdfBoxes(src: string): Promise<PageBoxes[]> {
   return out;
 }
 
-/* The TrimBox as a pixel crop of pdftoppm's render (origin top-left, MediaBox, page rotation applied) */
-export function trimCrop(b: PageBoxes, dpi = 300): { x: number; y: number; w: number; h: number } {
-  const k = dpi / 72;
-  // clamp the TrimBox to the MediaBox
-  const t = { x0: Math.max(b.trim.x0, b.media.x0), y0: Math.max(b.trim.y0, b.media.y0), x1: Math.min(b.trim.x1, b.media.x1), y1: Math.min(b.trim.y1, b.media.y1) };
-  const W = (b.media.x1 - b.media.x0) * k, H = (b.media.y1 - b.media.y0) * k;
-  const ux = (t.x0 - b.media.x0) * k, uy = (b.media.y1 - t.y1) * k, uw = (t.x1 - t.x0) * k, uh = (t.y1 - t.y0) * k;
-  let x = ux, y = uy, w = uw, h = uh;
-  if (b.rot === 90) { x = H - uy - uh; y = ux; w = uh; h = uw; }
-  else if (b.rot === 180) { x = W - ux - uw; y = H - uy - uh; }
-  else if (b.rot === 270) { x = uy; y = W - ux - uw; w = uh; h = uw; }
-  return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
-}
-
 /* The printed text of every page, inside its TrimBox: blocks in reading order, plus the largest lines as
    headline candidates. Feeds alt text and the mailer copy finder; nothing here is required for the art. */
-export async function pdfText(src: string, boxes: PageBoxes[]): Promise<Map<number, { text: string; heads: string[] }>> {
-  const out = new Map<number, { text: string; heads: string[] }>();
-  const tmp = `${src}.${stamp()}.bbox.html`;
+export async function pdfLines(src: string): Promise<TextBlocks[]> {
+  const tmp = `${src}.${stamp()}${Math.random().toString(36).slice(2, 6)}.bbox.html`;
   try {
     await run("pdftotext", ["-bbox-layout", "-enc", "UTF-8", src, tmp]);
-    const html = await fs.promises.readFile(tmp, "utf8");
-    html.split(/<page\b/).slice(1).forEach((pg, i) => {
-      const b = boxes[i];
-      if (!b) return;
-      const t = b.rot ? null : { x0: b.trim.x0 - b.media.x0, y0: b.media.y1 - b.trim.y1, x1: b.trim.x1 - b.media.x0, y1: b.media.y1 - b.trim.y0 };
-      const lines: { text: string; h: number; block: number }[] = [];
-      const blocks: string[] = [];
-      let prev: { x0: number; y1: number; h: number } | null = null;
-      for (const bm of pg.matchAll(/<block\b[^>]*>([\s\S]*?)<\/block>/g)) {
-        const ls: { text: string; x0: number; y0: number; y1: number; h: number }[] = [];
-        for (const l of bm[1].matchAll(/<line xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([\s\S]*?)<\/line>/g)) {
-          const [x0, y0, x1, y1] = [l[1], l[2], l[3], l[4]].map(Number);
-          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-          if (t && (cx < t.x0 || cx > t.x1 || cy < t.y0 || cy > t.y1)) continue;
-          const text = [...l[5].matchAll(/<word[^>]*>([\s\S]*?)<\/word>/g)].map((w) => decodeEntities(w[1])).join(" ").trim();
-          if (text) ls.push({ text, x0, y0, y1, h: y1 - y0 });
-        }
-        if (!ls.length) continue;
-        /* pdftotext often makes every line of loosely leaded copy its own block. A block that carries on from the one
-           above (same left edge and type size, less than half a line between them) is the same paragraph. */
-        const a = ls[0];
-        const gap = prev ? a.y0 - prev.y1 : Infinity;
-        const carries = prev && Math.abs(a.x0 - prev.x0) <= a.h * 0.5 && Math.abs(a.h - prev.h) <= prev.h * 0.15 && gap >= -prev.h * 0.2 && gap <= prev.h * 0.6;
-        const text = ls.map((l) => l.text).join("\n");
-        if (carries) blocks[blocks.length - 1] += "\n" + text; else blocks.push(text);
-        for (const l of ls) lines.push({ text: l.text, h: l.h, block: blocks.length - 1 });
-        const z = ls[ls.length - 1];
-        prev = { x0: z.x0, y1: z.y1, h: z.h };
-      }
-      const hs = lines.map((l) => l.h).sort((a, c) => a - c);
-      const median = hs[Math.floor(hs.length / 2)] || 0;
-      const heads: string[] = [];
-      const big = lines.filter((l) => median && l.h >= median * 1.6);
-      for (let k = 0; k < big.length; k++) {
-        const prev = big[k - 1];
-        if (prev && prev.block === big[k].block && Math.abs(prev.h - big[k].h) <= prev.h * 0.12) heads[heads.length - 1] += " " + big[k].text;
-        else heads.push(big[k].text);
-      }
-      const sizeOf = (h: string) => Math.max(...big.filter((l) => h.includes(l.text)).map((l) => l.h));
-      out.set(b.page, { text: blocks.join("\n\n"), heads: heads.sort((a, c) => sizeOf(c) - sizeOf(a)).slice(0, 4) });
-    });
-  } catch (e) {
-    console.warn(`[instagive] pdftotext: ${(e as Error).message}`);
+    return parseBboxLayout(await fs.promises.readFile(tmp, "utf8"));
   } finally {
     await fs.promises.rm(tmp, { force: true });
+  }
+}
+
+export async function pdfText(src: string, boxes: PageBoxes[]): Promise<Map<number, { text: string; heads: string[] }>> {
+  const out = new Map<number, { text: string; heads: string[] }>();
+  try {
+    (await pdfLines(src)).forEach((pg, i) => { const b = boxes[i]; if (b) out.set(b.page, pageText(pg, b)); });
+  } catch (e) {
+    console.warn(`[instagive] pdftotext: ${(e as Error).message}`);
   }
   return out;
 }
@@ -723,9 +548,7 @@ async function processPdf(slug: string, src: string, ctx: JobCtx): Promise<PdfRe
       await fs.promises.rm(`${tmpBase}.jpg`, { force: true });
     }
     const size = await imageSize(final);
-    const swap = p.rot === 90 || p.rot === 270;
-    const tw = (p.trim.x1 - p.trim.x0) / 72, th = (p.trim.y1 - p.trim.y0) / 72;
-    const w = Math.round((swap ? th : tw) * 1000) / 1000, h = Math.round((swap ? tw : th) * 1000) / 1000;
+    const { w, h } = trimInches(p);
     const rel = toRel(slug, final);
     await registerAsset(slug, rel, { original: toRel(slug, src) });
     out.push({ page: p.page, img: rel, pxW: size.w, pxH: size.h, w, h, text: "", heads: [] });
@@ -742,69 +565,7 @@ async function processPdf(slug: string, src: string, ctx: JobCtx): Promise<PdfRe
 
 /* ---------- QR ---------- */
 
-const LEVELS = new Set(["L", "M", "Q", "H"]);
-
-function checkQr(body: any): { url: string; ink: string; level: QrReq["level"] } {
-  const url = typeof body?.url === "string" ? body.url.trim() : "";
-  if (!url) throw new HttpError(400, "The QR code needs a URL.");
-  if (url.length > 1500) throw new HttpError(400, "That URL is too long for a printable QR code.");
-  let ink = typeof body?.ink === "string" ? body.ink.trim() : "#231F20";
-  if (/^#[0-9a-f]{3}$/i.test(ink)) ink = "#" + ink.slice(1).split("").map((c: string) => c + c).join("");
-  if (!/^#[0-9a-f]{6}$/i.test(ink)) throw new HttpError(400, `Ink must be a #RRGGBB color, not “${body?.ink}”.`);
-  const level = String(body?.level || "L").toUpperCase();
-  if (!LEVELS.has(level)) throw new HttpError(400, `Error correction must be L, M, Q or H.`);
-  return { url, ink: ink.toUpperCase(), level: level as QrReq["level"] };
-}
-
 const hash8 = (s: string) => crypto.createHash("sha1").update(s).digest("hex").slice(0, 8);
-
-/* Square modules, white background, 4-module quiet zone, one path, viewBox in modules */
-export function qrSquareSvg(qr: QRSymbol, ink: string, quiet = 4, px = 370): string {
-  const n = qr.modules.size, total = n + quiet * 2;
-  let d = "";
-  for (let y = 0; y < n; y++) {
-    let x = 0;
-    while (x < n) {
-      if (!qr.modules.get(y, x)) { x++; continue; }
-      let run = 1;
-      while (x + run < n && qr.modules.get(y, x + run)) run++;
-      d += `M${x + quiet} ${y + quiet}h${run}v1h-${run}z`;
-      x += run;
-    }
-  }
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges">
-<rect width="${total}" height="${total}" fill="#FFFFFF"/>
-<path fill="${ink}" d="${d}"/>
-</svg>
-`;
-}
-
-/* Web variant: dots for data modules, rounded squares for the three finder patterns */
-export function qrRoundedSvg(qr: QRSymbol, ink: string, quiet = 4, px = 370): string {
-  const n = qr.modules.size, total = n + quiet * 2;
-  const inFinder = (x: number, y: number) => (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
-  let dots = "";
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++)
-      if (qr.modules.get(y, x) && !inFinder(x, y)) {
-        const cx = x + quiet + 0.5, cy = y + quiet + 0.5;
-        dots += `M${cx - 0.45} ${cy}a0.45 0.45 0 1 0 0.9 0a0.45 0.45 0 1 0 -0.9 0z`;
-      }
-  const finder = (fx: number, fy: number) => {
-    const x = fx + quiet, y = fy + quiet;
-    return `<rect x="${x}" y="${y}" width="7" height="7" rx="2" fill="${ink}"/>` +
-      `<rect x="${x + 1}" y="${y + 1}" width="5" height="5" rx="1.4" fill="#FFFFFF"/>` +
-      `<rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx="1" fill="${ink}"/>`;
-  };
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${total} ${total}">
-<rect width="${total}" height="${total}" fill="#FFFFFF"/>
-${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}
-<path fill="${ink}" d="${dots}"/>
-</svg>
-`;
-}
 
 /* POST /api/projects/:slug/qr */
 export async function makeQr(slug: string, body: any): Promise<QrResult> {
@@ -829,18 +590,9 @@ export async function burnQr(slug: string, body: any): Promise<{ asset: AssetInf
   const art = resolveInProject(slug, req?.img);
   if (!(await exists(art))) throw new HttpError(404, `No file “${req.img}” in the project.`);
   const spot = req.spot;
-  if (!spot || ![spot.left, spot.top, spot.width, spot.height].every((v) => Number.isFinite(Number(v))))
-    throw new HttpError(400, "spot needs left, top, width and height (percent of the piece).");
   const { w: W, h: H } = await imageSize(art);
-  const left = (Number(spot.left) / 100) * W, top = (Number(spot.top) / 100) * H;
-  const rw = (Number(spot.width) / 100) * W, rh = (Number(spot.height) / 100) * H;
-  const side = Math.round(Math.min(rw, rh));
   const qr = QRCode.create(url, { errorCorrectionLevel: level });
-  const need = qr.modules.size + 4;
-  if (side < need) throw new HttpError(400, `The QR spot is ${side} px; a ${qr.modules.size}-module code with its quiet zone needs at least ${need} px (ideally ${need * 4}).`);
-  let X = Math.round(left + (rw - side) / 2), Y = Math.round(top + (rh - side) / 2);
-  X = Math.max(0, Math.min(W - side, X));
-  Y = Math.max(0, Math.min(H - side, Y));
+  const { X, Y, side } = qrPlacement(W, H, spot, qr.modules.size);
 
   const dir = path.join(projectDir(slug), "assets", "mailer");
   await fs.promises.mkdir(dir, { recursive: true });
@@ -859,4 +611,32 @@ export async function burnQr(slug: string, body: any): Promise<{ asset: AssetInf
     await fs.promises.rm(tmpQr, { force: true });
   }
   return { asset: await registerAsset(slug, toRel(slug, out), { original: toRel(slug, art) }) };
+}
+
+/* POST /api/projects/:slug/clear-white { path }: a logo mark on a white box, with the box cleared (a PNG beside
+   the original, which is kept). changed is false, and the asset is the file as it was, when there's no white
+   background to clear. */
+export async function clearWhite(slug: string, body: any): Promise<{ asset: AssetInfo; changed: boolean }> {
+  const src = resolveInProject(slug, body?.path);
+  if (!(await exists(src))) throw new HttpError(404, `No file “${body?.path}” in the project.`);
+  const rel = toRel(slug, src);
+  const same = async () => {
+    const known = (await readJson<Record<string, AssetInfo>>(path.join(projectDir(slug), "assets.json"), {}))[rel];
+    return { asset: known || await registerAsset(slug, rel), changed: false };
+  };
+  if (!canClearWhite(rel)) return same();
+  const { w, h } = await imageSize(src);
+  if (w * h > 36e6) return same();
+  const tmp = `${src}.${stamp()}.rgba`;
+  const out = path.join(path.dirname(src), `${baseName(src)}-clear.png`);
+  try {
+    await run("ffmpeg", ["-y", "-hide_banner", "-v", "error", "-i", src, "-frames:v", "1", "-pix_fmt", "rgba", "-f", "rawvideo", tmp]);
+    const px = await fs.promises.readFile(tmp);
+    if (px.length !== w * h * 4 || !clearWhiteEdges(px, w, h).changed) return same();
+    await fs.promises.writeFile(tmp, px);
+    await run("ffmpeg", ["-y", "-hide_banner", "-v", "error", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", `${w}x${h}`, "-i", tmp, "-frames:v", "1", out]);
+    return { asset: await registerAsset(slug, toRel(slug, out), { original: rel }), changed: true };
+  } finally {
+    await fs.promises.rm(tmp, { force: true });
+  }
 }

@@ -11,7 +11,7 @@ import { sendFile, safeJoin, isInside, notFound } from "./static.ts";
 import {
   EXPORTS_DIR, HttpError, PROJECTS_DIR, createFromRequest, deleteProject, isSlug, listProjects, projectDir, readProject,
   updateProject, copyFilesFrom } from "./projects.ts";
-import { burnQr, getJob, handleUpload, hasBinary, makePoster, makeQr, startPdfJob, startVideoJob } from "./pipeline.ts";
+import { burnQr, clearWhite, getJob, handleUpload, hasBinary, makePoster, makeQr, startPdfJob, startVideoJob } from "./pipeline.ts";
 import { logoInfo, scanSite } from "./autofill.ts";
 import { pdfBrand } from "./pdfbrand.ts";
 import { clientDir, deleteClient, listClients, saveClient, useClient } from "./clients.ts";
@@ -141,6 +141,9 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
     case "POST projects/:id/logo-info":
       await readProject(slug!);
       return sendJson(res, 200, await logoInfo(slug!, await readJsonBody(req)));
+    case "POST projects/:id/clear-white":
+      await readProject(slug!);
+      return sendJson(res, 200, await clearWhite(slug!, await readJsonBody(req)));
     case "POST projects/:id/pdf-brand":
       await readProject(slug!);
       return sendJson(res, 200, await pdfBrand(slug!, await readJsonBody(req)));

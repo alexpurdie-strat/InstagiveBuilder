@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "start": "vite --open",
+    "build:pages": "vite build --mode pages",
+    "preview:pages": "vite preview --mode pages",
     "typecheck": "tsc --noEmit",
     "seed:komen": "node scripts/seed-komen.ts",
     "seed:blank": "node scripts/seed-blank.ts",
@@ -17,6 +19,10 @@
     "node": ">=22.18"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
+    "mediabunny": "^1.66.8",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

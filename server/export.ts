@@ -11,8 +11,8 @@ import { normalizeConfig } from "../shared/schema.ts";
 import type { Config, ExportInfo, Project } from "../shared/schema.ts";
 import type { Job } from "../shared/api.ts";
 import { fontsHref } from "../shared/fonts.ts";
-import { countBy, plainMsg, stepName, titleText, validate, type Issue } from "../shared/validate.ts";
-import { stripTags } from "../shared/rich.ts";
+import { collectAssetPaths, safeVersion } from "../shared/files.ts";
+import { readme } from "../shared/readme.ts";
 
 const S_COLLECT = "Collect assets";
 const S_RENDER = "Render page";
@@ -30,19 +30,6 @@ export function startExportJob(slug: string, body: any): Job<ExportInfo> {
   return startJob<ExportInfo>("export", [S_COLLECT, S_RENDER, S_FONTS, S_README, S_ZIP], (ctx) => runExport(slug, cfg, ctx));
 }
 
-/* Every string leaf that names a project file */
-export function collectAssetPaths(config: unknown): string[] {
-  const out = new Set<string>();
-  const walk = (v: unknown) => {
-    if (typeof v === "string") {
-      if (/^(assets|qr)\//.test(v) && !v.split("/").includes("..") && !/[?#]/.test(v)) out.add(v);
-    } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
-  };
-  walk(config);
-  return [...out].sort();
-}
-
 async function walkFiles(dir: string): Promise<{ files: number; bytes: number }> {
   let files = 0, bytes = 0;
   for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
@@ -58,8 +45,6 @@ async function walkFiles(dir: string): Promise<{ files: number; bytes: number }>
   }
   return { files, bytes };
 }
-
-const safeVersion = (v: string) => String(v || "build").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+/, "") || "build";
 
 async function runExport(slug: string, bodyConfig: Partial<Config> | undefined, ctx: JobCtx): Promise<ExportInfo> {
   const project = await readProject(slug);
@@ -189,78 +174,4 @@ async function selfHostFonts(config: Config, dir: string, ctx: JobCtx): Promise<
   }
   await fs.promises.writeFile(path.join(dir, "fonts.css"), css.replace(/url\(fonts\//g, "url("));
   return { css, files: urls.length };
-}
-
-function readme(project: Project, extra: { missing: string[]; fontNote: string }): string {
-  const c = project.config;
-  const L: string[] = [];
-  const title = [c.org.name, c.campaign.name].filter((s) => s && s.trim()).join(": ");
-  L.push(`# ${title || project.name}`, "");
-  L.push(`Instagive build \`${c.build.assetVersion}\`, exported ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC from the “${project.name}” project.`, "");
-
-  L.push("## Published URL", "", c.build.baseUrl || "(not set)", "");
-
-  L.push("## QR code", "");
-  if (c.qr.file) {
-    const stem = c.qr.file.replace(/\.svg$/, "").replace(/-rounded$/, "");
-    L.push(`- \`${stem}.svg\`: vector, square modules, for print`);
-    L.push(`- \`${stem}.png\`: 1200 px PNG`);
-    L.push(`- \`${stem}-rounded.svg\`: rounded modules, for the web`);
-    L.push("");
-    const size = c.qr.version ? 17 + 4 * c.qr.version : null;
-    L.push(`Encodes ${c.qr.url || "(unknown URL)"}${c.qr.version ? `, version ${c.qr.version} (${size}×${size} modules)` : ""}, error correction ${c.qr.level}, ink ${c.qr.ink}.`);
-    if (c.qr.url && c.qr.url !== c.build.baseUrl) L.push("", `**Warning:** the QR code encodes ${c.qr.url}, but the published URL is ${c.build.baseUrl}. Regenerate it.`);
-  } else {
-    L.push("No QR code was generated.");
-  }
-  L.push("");
-
-  L.push("## Stories", "");
-  c.storySets.forEach((set, si) => {
-    const ships = si === 0 || c.build.reviewToggle;
-    L.push(`### ${set.title || `Set ${si + 1}`}${ships ? "" : " (not shipped: the review toggle is off)"}`, "");
-    set.stories.forEach((s, i) => {
-      const t = titleText(s) || stripTags(s.ring) || `Story ${i + 1}`;
-      const media = s.video ? `\`${s.video}\` (${(s.dur / 1000).toFixed(1)} s)` : "placeholder";
-      L.push(`${i + 1}. ${t}: ${media}`);
-    });
-    if (!set.stories.length) L.push("(no stories)");
-    L.push("");
-  });
-
-  const issues = validate(project);
-  const n = countBy(issues);
-  L.push("## Validation", "");
-  L.push(`${n.error} error${n.error === 1 ? "" : "s"}, ${n.warn} warning${n.warn === 1 ? "" : "s"}, ${n.info} note${n.info === 1 ? "" : "s"}.`, "");
-  /* Each line names its step: several messages only make sense with it ("Replace the placeholder copy in the body") */
-  const line = (kind: string, i: Issue) => `- ${kind}, ${i.step === "publish" ? "fit check" : stepName(i.step)}: ${plainMsg(i)}`;
-  for (const i of issues.filter((x) => x.level === "error")) L.push(line("Error", i));
-  for (const i of issues.filter((x) => x.level === "warn")) L.push(line("Warning", i));
-  for (const i of issues.filter((x) => x.level === "info")) L.push(line("Note", i));
-  if (extra.missing.length) for (const m of extra.missing) L.push(`- Missing file: \`${m}\` is referenced by the config but isn't in the project.`);
-  if (issues.length || extra.missing.length) L.push("");
-
-  L.push("## QA matrix", "");
-  if (!project.qa || !project.qa.results.length) {
-    L.push("Not run.");
-  } else {
-    L.push(`Run ${project.qa.at}.`, "", "| Viewport | Layout | Issues |", "|---|---|---|");
-    for (const r of project.qa.results) {
-      const iss = r.issues.length ? r.issues.map((x) => `${x.level === "error" ? "Error" : "Warning"}: ${x.msg}`).join("<br>") : "None";
-      L.push(`| ${r.w}×${r.h} | ${r.layout} | ${iss.replace(/\|/g, "\\|")} |`);
-    }
-  }
-  L.push("");
-
-  L.push("## Fonts", "", extra.fontNote === "Google Fonts link" ? "Loaded from Google Fonts." : `Fonts are ${extra.fontNote}.`, "");
-
-  L.push("## Host it", "");
-  L.push("Upload the contents of this folder to any static host that answers HTTP range requests: GitHub Pages,");
-  L.push("S3 (with or without CloudFront), Netlify, Cloudflare Pages or another CDN. Range requests let phones seek");
-  L.push("and stream the story videos. Don't test with `python -m http.server`: it ignores range requests, so video");
-  L.push("seeking fails. `.nojekyll` keeps GitHub Pages from skipping files.");
-  L.push("");
-  L.push(`Bump \`build.assetVersion\` (now \`${c.build.assetVersion}\`) whenever art or video changes, so browsers fetch the new files.`);
-  L.push("");
-  return L.join("\n");
 }

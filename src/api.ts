@@ -11,11 +11,15 @@ async function json<T>(res: Response): Promise<T> {
   }
   return res.json() as Promise<T>;
 }
+/* On GitHub Pages there is no server behind the builder: the same calls are answered in the browser (src/web/). */
+export const WEB = import.meta.env.MODE === "pages";
+const BASE = import.meta.env.BASE_URL;
+
 const post = <T>(url: string, body: unknown) =>
   fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => json<T>(r));
 const P = (slug: string) => `/api/projects/${encodeURIComponent(slug)}`;
 
-export const api = {
+const http = {
   env: () => fetch("/api/env").then((r) => json<EnvInfo>(r)),
   list: () => fetch("/api/projects").then((r) => json<{ projects: ProjectSummary[] }>(r)),
   create: (req: CreateProjectReq) => post<Project>("/api/projects", req),
@@ -36,6 +40,7 @@ export const api = {
   removeClient: (slug: string) => fetch("/api/clients/" + encodeURIComponent(slug), { method: "DELETE" }).then((r) => json<{ ok: true }>(r)),
   useClient: (slug: string, client: string) => post<UseClientResult>(P(slug) + "/use-client", { client }),
   logoInfo: (slug: string, paths: string[]) => post<{ logos: SiteLogo[] }>(P(slug) + "/logo-info", { paths }),
+  clearWhite: (slug: string, path: string) => post<{ asset: AssetInfo; changed: boolean }>(P(slug) + "/clear-white", { path }),
   scanSite: (slug: string, req: ScanSiteReq) => post<SiteScan>(P(slug) + "/scan-site", req),
   exportSite: (slug: string, req: ExportReq) => post<{ job: Job }>(P(slug) + "/export", req),
   job: (id: string) => fetch(`/api/jobs/${encodeURIComponent(id)}`).then((r) => json<Job>(r)),
@@ -62,6 +67,15 @@ export const api = {
   },
 };
 
+function inBrowser(): typeof http {
+  let loaded: Promise<typeof http> | null = null;
+  const backend = () => (loaded ??= import("./web/backend.ts").then((m) => m.backend));
+  return new Proxy({} as typeof http, {
+    get: (_t, call: string) => async (...args: unknown[]) => ((await backend()) as Record<string, (...a: unknown[]) => unknown>)[call](...args),
+  });
+}
+export const api: typeof http = WEB ? inBrowser() : http;
+
 export async function waitJob<R>(id: string, onUpdate?: (j: Job<R>) => void): Promise<Job<R>> {
   for (;;) {
     const j = await api.job(id);
@@ -72,6 +86,10 @@ export async function waitJob<R>(id: string, onUpdate?: (j: Job<R>) => void): Pr
   }
 }
 
-export const clientFileUrl = (slug: string, path: string) => `/client-files/${encodeURIComponent(slug)}/${path}`;
+/* Where a campaign's files, its preview and its export are served: by the local server, or on GitHub Pages by the
+   service worker, out of browser storage. BASE is "/" locally and the site's folder on Pages. */
+export const clientFileUrl = (slug: string, path: string) => `${BASE}client-files/${encodeURIComponent(slug)}/${path}`;
 export const fileUrl = (slug: string, path: string | null | undefined) =>
-  path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : `/files/${encodeURIComponent(slug)}/${path}`) : "";
+  path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : `${BASE}files/${encodeURIComponent(slug)}/${path}`) : "";
+export const previewUrl = (slug: string) => `${BASE}preview/${encodeURIComponent(slug)}`;
+export const exportFileUrl = (slug: string, file: string) => `${BASE}exports/${encodeURIComponent(slug)}/${file}`;

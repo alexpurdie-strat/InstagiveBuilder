@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { resolvedConfig } from "../shared/color.ts";
 import { storyLabels, type Config, type FitIssue, type PreviewAt, type StepId } from "../shared/schema.ts";
 import { storyStep } from "../shared/validate.ts";
-import { fileUrl } from "./api.ts";
+import { fileUrl, previewUrl } from "./api.ts";
 import { Icon, Seg } from "./fields.tsx";
 import { parseStoryStep } from "./JourneyRail.tsx";
 import { useEd } from "./store.ts";
@@ -92,7 +92,7 @@ export function Frame({ slug, config, at, w, h, scale, onMsg, live = true, title
 
   return (
     <div className={`device${w < 600 ? " phone" : ""}`} style={{ width: w * scale, height: h * scale }}>
-      <iframe ref={ref} title={title || `Preview at ${w}×${h}`} src={`/preview/${encodeURIComponent(slug)}`}
+      <iframe ref={ref} title={title || `Preview at ${w}×${h}`} src={previewUrl(slug)}
         style={{ width: w, height: h, transform: `scale(${scale})` }} allow="autoplay; fullscreen" />
       {children}
     </div>

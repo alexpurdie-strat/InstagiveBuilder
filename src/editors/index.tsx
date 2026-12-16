@@ -4,12 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { ClientSummary } from "../../shared/api.ts";
 import { sameName } from "../../shared/client.ts";
 import { contrast, resolveColors } from "../../shared/color.ts";
-import { BODY_FONTS, HAND_FONTS, TITLE_FONTS } from "../../shared/fonts.ts";
 import { STAGES, stageOf, type StageId, type StepId } from "../../shared/schema.ts";
 import { storyStep } from "../../shared/validate.ts";
-import { Icon, AssetField, ColorField, Field, Issues, LinkList, More, Num, Rich, Section, Select, Seg, Text, Toggle, useBind } from "../fields.tsx";
+import { Icon, AssetField, ColorField, Field, Issues, LinkList, More, Num, Rich, Section, Seg, Text, Toggle, useBind } from "../fields.tsx";
 import { parseStoryStep } from "../JourneyRail.tsx";
-import { api } from "../api.ts";
+import { WEB, api } from "../api.ts";
 import { Ctx, nav, useEd } from "../store.ts";
 import { MailerEditor } from "./Mailer.tsx";
 import { ChecksEditor, ExportEditor } from "./Publish.tsx";
@@ -141,9 +140,9 @@ function BrandEditor() {
     }, "derive")} />
   );
   return <>
-    <Head title="Client brand">The client’s logos, colors and type. The stories, gift page and mailer all use them.</Head>
+    <Head title="Client brand">The client’s logos and colors. The stories, gift page and mailer all use them.</Head>
     <div className="ed-body">
-      <Section title="Organization" right={<button className="btn sm" onClick={() => autofill("website")}>{Icon.wand}Fill from the client’s website</button>}>
+      <Section title="Organization" right={WEB ? undefined : <button className="btn sm" onClick={() => autofill("website")}>{Icon.wand}Fill from the client’s website</button>}>
         <Text path="org.name" label="Name" warn={24} hint="Shown in the story header next to the mark." />
         <More id="brand-org" note="Short name, website" paths={["org.shortName", "org.siteUrl"]}>
           <div className="grid2">
@@ -179,20 +178,6 @@ function BrandEditor() {
           <ColorField path="brand.colors.gray" label="Gray" hint="Secondary text." />
           <ColorField path="brand.colors.line" label="Lines" />
         </div>
-        </More>
-      </Section>
-      <Section title="Type" lede="One family carries all four styles: big light, bold, compact bold and small.">
-        <Select path="brand.fonts.body" label="Typeface" options={BODY_FONTS} />
-        <div style={{ fontFamily: `"${c.brand.fonts.body}", system-ui`, padding: "12px 14px", borderRadius: 8, background: rc.tint, color: rc.ink }}>
-          <div style={{ fontWeight: 300, fontSize: 30, lineHeight: 1.08 }}>Help us raise <span style={{ color: rc.emphasis }}>$50,000</span></div>
-          <div style={{ fontWeight: 700, fontSize: 18, marginTop: 8 }}>Yes! I want to help</div>
-          <div style={{ fontSize: 13, color: rc.body }}>Small text for help links and fine print.</div>
-        </div>
-        <More id="brand-type" note="Mailer title, scan note" paths={["brand.fonts.mailerTitle", "brand.fonts.handwriting"]}>
-          <div className="grid2">
-            <Select path="brand.fonts.mailerTitle" label="Mailer title" options={TITLE_FONTS} />
-            <Select path="brand.fonts.handwriting" label="Scan note" options={HAND_FONTS} />
-          </div>
         </More>
       </Section>
       <SaveClient />

@@ -2,11 +2,10 @@
    shows, so a value that's wrong is changed right here. A value that's right needs nothing: there is no accepting
    or ticking off. A row stays in the list after it's edited, so nothing jumps while someone works down it. */
 import { useEffect, useState, type ReactNode } from "react";
-import { BODY_FONTS, TITLE_FONTS } from "../shared/fonts.ts";
 import { STAGES, stageOf, type Config, type StageId } from "../shared/schema.ts";
 import { stepForPath } from "../shared/validate.ts";
 import { Amounts, Signoff } from "./editors/index.tsx";
-import { AssetField, ColorField, Field, LinkList, More, Num, Rich, Select, StoryTitle, Text } from "./fields.tsx";
+import { AssetField, ColorField, Field, LinkList, More, Num, Rich, StoryTitle, Text } from "./fields.tsx";
 import { getIn, useEd } from "./store.ts";
 
 /* How each value Autofill can write is shown: the field its own step uses. Order here is the order in the list. */
@@ -19,8 +18,6 @@ const FIELDS: [RegExp, Draw][] = [
   [/^brand\.mark$/, (p) => <AssetField path={p} label="Compact mark" bg="dark" />],
   [/^brand\.logoWhite$/, (p) => <AssetField path={p} label="White logo" bg="primary" />],
   [/^brand\.colors\.primary$/, (p) => <ColorField path={p} label="Primary color" />],
-  [/^brand\.fonts\.body$/, (p) => <Select path={p} label="Typeface" options={BODY_FONTS} />],
-  [/^brand\.fonts\.mailerTitle$/, (p) => <Select path={p} label="Mailer title typeface" options={TITLE_FONTS} />],
   [/^campaign\.name$/, (p) => <Text path={p} label="Campaign name" />],
   [/^campaign\.headline$/, (p) => <Rich path={p} label="Headline" warn={70} />],
   [/^campaign\.body$/, (p) => <Text path={p} label="Body" multiline rows={5} warn={300} />],

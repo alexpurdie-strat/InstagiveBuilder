@@ -3,33 +3,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MIME, mimeOf } from "../shared/files.ts";
 
-export const MIME: Record<string, string> = {
-  html: "text/html; charset=utf-8",
-  js: "text/javascript; charset=utf-8",
-  mjs: "text/javascript; charset=utf-8",
-  css: "text/css; charset=utf-8",
-  json: "application/json; charset=utf-8",
-  svg: "image/svg+xml",
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-  avif: "image/avif",
-  mp4: "video/mp4",
-  m4v: "video/mp4",
-  webm: "video/webm",
-  mov: "video/quicktime",
-  pdf: "application/pdf",
-  zip: "application/zip",
-  txt: "text/plain; charset=utf-8",
-  md: "text/markdown; charset=utf-8",
-  woff: "font/woff",
-  woff2: "font/woff2",
-};
-
-export const mimeOf = (file: string) => MIME[path.extname(file).slice(1).toLowerCase()] || "application/octet-stream";
+export { MIME, mimeOf };
 
 /* Resolve a URL-ish relative path inside base. Returns null when it would escape base or is malformed. */
 export function safeJoin(base: string, rel: string): string | null {

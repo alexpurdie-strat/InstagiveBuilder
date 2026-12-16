@@ -13,17 +13,12 @@ import { blankConfig, normalizeConfig } from "../shared/schema.ts";
 import type { FilledMarks, AssetInfo, Config, ExportInfo, Project, QaRun } from "../shared/schema.ts";
 import type { ProjectSummary } from "../shared/api.ts";
 import { slugify } from "../shared/rich.ts";
+import { HttpError, isSlug } from "../shared/files.ts";
 
 export const PROJECTS_DIR = path.join(ROOT, "projects");
 export const EXPORTS_DIR = path.join(ROOT, "exports");
 
-export class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
-}
-
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
-export const isSlug = (s: unknown): s is string => typeof s === "string" && SLUG_RE.test(s);
+export { HttpError, isSlug };
 
 export function projectDir(slug: string): string {
   if (!isSlug(slug)) throw new HttpError(404, `No project “${slug}”.`);

@@ -8,7 +8,7 @@ import type { ClientSummary, ProjectSummary } from "../shared/api.ts";
 import { clientFileRefs, copyClientParts, sameName } from "../shared/client.ts";
 import { campaignFromFile, guessOrg, prettyName, scanMailer } from "../shared/extract.ts";
 import type { AssetInfo, Config, FilledMarks, Project } from "../shared/schema.ts";
-import { api } from "./api.ts";
+import { WEB, api } from "./api.ts";
 import { addLogoFiles, addStoryFiles, applyFills, brandFromPdf, importMailerPdf, isLogoFile, isScriptFile, isVideoFile, mailerFills } from "./Autofill.tsx";
 import { DitherFog } from "./DitherFog.tsx";
 import { Icon, JobView } from "./fields.tsx";
@@ -160,7 +160,7 @@ function DetailsForm({ d }: { d: ReturnType<typeof useDetails> }) {
       </Row>
       <Row label="Start from" hint={tag("from")}>
         <select className="sel" value={form.from} onChange={(e) => set("from", e.target.value)} aria-label="Start from">
-          <option value="blank">A new client: read the brand from the website</option>
+          <option value="blank">{WEB ? "A new client" : "A new client: read the brand from the website"}</option>
           {clients.length > 0 && <optgroup label="Saved clients">
             {clients.map((c) => <option key={c.slug} value={CLIENT + c.slug}>{c.name}</option>)}
           </optgroup>}
@@ -170,8 +170,8 @@ function DetailsForm({ d }: { d: ReturnType<typeof useDetails> }) {
         </select>
       </Row>
       <p className="muted start-note">{form.from === "blank"
-        ? form.site.trim() ? "Next, Autofill reads the website for logos, colors, type and links, for you to review." : "Without a website, add the logos and colors in the Client brand step."
-        : `Uses ${form.from.startsWith(CLIENT) ? "the saved client’s" : "that campaign’s"} logos, colors, type, gift form, checkout, thank-you and payment page. The copy, stories and mailer stay this campaign’s own.`}</p>
+        ? form.site.trim() && !WEB ? "Next, Autofill reads the website for logos, colors and links, for you to review." : WEB ? "The logo and main color come from the print PDF and any logo files. Check them in the Client brand step." : "Without a website, add the logos and colors in the Client brand step."
+        : `Uses ${form.from.startsWith(CLIENT) ? "the saved client’s" : "that campaign’s"} logos, colors, gift form, checkout, thank-you and payment page. The copy, stories and mailer stay this campaign’s own.`}</p>
     </div>
   );
 }
@@ -190,7 +190,7 @@ export function StartBlank({ toast }: { toast: (m: string) => void }) {
       applyDetails(p, d.form, tpl);
       await api.save(p);
       const site = siteUrl(d.form.site);
-      if (!tpl && site) pendingSite.set(p.slug, site);
+      if (!tpl && site && !WEB) pendingSite.set(p.slug, site);
       location.hash = `/p/${encodeURIComponent(p.slug)}/brand`;
     } catch (e: any) { toast(e.message); setBusy(false); }
   };
@@ -298,7 +298,7 @@ export function Start({ go }: { go: (step?: "brand") => void }) {
       go("brand");
       /* A new client's website gives the brand: logos, colors, type and links, for review */
       const site = siteUrl(d.form.site);
-      if (!tpl && site) ed.autofill("website", site);
+      if (!tpl && site && !WEB) ed.autofill("website", site);
     } catch (e: any) { ed.toast(e.message); setBusy(false); }
   };
 

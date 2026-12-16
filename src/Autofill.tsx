@@ -9,7 +9,7 @@ import {
   altFromText, guessOrg, guessPieceName, paragraphs, parseTranscript, scanMailer, titleIdeas, type MailerFindings,
 } from "../shared/extract.ts";
 import { blankConfig, blankStory, type AssetInfo, type Config, type FilledMarks, type Project, type QrSpot, type Story } from "../shared/schema.ts";
-import { api, fileUrl, waitJob } from "./api.ts";
+import { WEB, api, fileUrl, waitJob } from "./api.ts";
 import { Icon, JobView, Modal } from "./fields.tsx";
 import { getIn, setIn, useEd } from "./store.ts";
 import { autoArrange, newPiece } from "./editors/Mailer.tsx";
@@ -112,9 +112,6 @@ function WebsiteTab({ startUrl, done }: { startUrl?: string; done: () => void })
       add("primary", "Primary color", "brand.colors.primary", primary,
         <span className="row"><i className="sw" style={{ background: primary }} />{primary}<small>White text {ratio.toFixed(1)}:1{ratio < 4.5 ? ", under 4.5:1" : ""}</small></span>);
     }
-    if (scan.fonts.body) add("fbody", "Typeface", "brand.fonts.body", scan.fonts.body.use, scan.fonts.body.google ? scan.fonts.body.use : `${scan.fonts.body.use} (for ${scan.fonts.body.name})`);
-    if (scan.fonts.title && scan.fonts.title.use !== scan.fonts.body?.use)
-      add("ftitle", "Mailer title", "brand.fonts.mailerTitle", scan.fonts.title.use, scan.fonts.title.google ? scan.fonts.title.use : `${scan.fonts.title.use} (for ${scan.fonts.title.name})`);
     const link = (k: string) => scan.links.find((l) => l.kind === k);
     const donate = link("donate");
     if (donate) add("pay", "Payment page", "payment.url", donate.url, <span className="mono">{donate.url}</span>);
@@ -539,6 +536,7 @@ function StoriesTab({ done }: { done: () => void }) {
     {!fits && <div className="issue error">{Icon.warn}<span>That makes more than 6 stories in “{set.title}”. Remove some files or add a story set.</span></div>}
     {videos.some((v) => !scripts.some((t) => stem(t.name) === stem(v.name))) && <div className="issue info">{Icon.info}<span>{ed.env?.whisper
       ? "Videos without a transcript file are transcribed on this computer after processing, for a title idea. Nothing is uploaded."
+      : WEB ? "Videos without a transcript file get no title idea. Add an SRT, VTT or text file named like the video."
       : "Videos without a transcript file get no title idea. Install whisper.cpp (npm run setup:transcribe) to transcribe them on this computer."}</span></div>}
     {videos.some((v) => scripts.some((t) => stem(t.name) === stem(v.name))) &&
       <div className="issue info">{Icon.info}<span>On videos, transcripts give the title idea and credit and are kept with the story. Captions for clean footage are added from each story’s transcript panel.</span></div>}
@@ -578,7 +576,7 @@ export function TranscriptModal({ setIdx, idx, onClose }: { setIdx: number; idx:
       <button className="btn primary" disabled={!t} onClick={save}>Save transcript{asCaptions && t ? ` and ${t.captions.length} captions` : ""}</button>
     </>}>
       <p className="muted" style={{ margin: 0 }}>{s.video && env?.whisper ? "Transcribe the video on this computer, or paste" : "Paste"} what’s said in the story, or open an SRT, VTT or text file. Times are kept; plain text is spread across the story after the title card. Check names and numbers against the recording.</p>
-      {s.video && !env?.whisper && <div className="issue info">{Icon.info}<span>Automatic transcripts need whisper.cpp on this computer: <span className="mono">brew install whisper.cpp</span>, then <span className="mono">npm run setup:transcribe</span>.</span></div>}
+      {s.video && !env?.whisper && !WEB && <div className="issue info">{Icon.info}<span>Automatic transcripts need whisper.cpp on this computer: <span className="mono">brew install whisper.cpp</span>, then <span className="mono">npm run setup:transcribe</span>.</span></div>}
       <textarea className="inp" rows={7} value={raw} onChange={(e) => setRaw(e.target.value)} placeholder="Paste the transcript" />
       <div className="row">
         {s.video && env?.whisper && <button className="btn sm" disabled={listening} onClick={async () => {
@@ -615,14 +613,14 @@ export function TranscriptModal({ setIdx, idx, onClose }: { setIdx: number; idx:
 
 /* ---------- the panel ---------- */
 
-export function AutofillModal({ tab: first = "website", startUrl, onClose }: { tab?: AutofillTab; startUrl?: string; onClose: () => void }) {
+export function AutofillModal({ tab: first = WEB ? "mailer" : "website", startUrl, onClose }: { tab?: AutofillTab; startUrl?: string; onClose: () => void }) {
   const { project } = useEd();
-  const [tab, setTab] = useState<AutofillTab>(first);
+  const [tab, setTab] = useState<AutofillTab>(WEB && first === "website" ? "mailer" : first);
   const c = project.config;
   const hasMailer = c.mailer.pieces.some((p) => p.text?.trim());
   const videos = c.storySets.reduce((n, s) => n + s.stories.filter((x) => x.video || x.source).length, 0);
   const tabs: [AutofillTab, string, string][] = [
-    ["website", "Client website", project.filled && Object.values(project.filled).includes("website") ? "Scanned" : "Logos, colors, type, links"],
+    ["website", "Client website", project.filled && Object.values(project.filled).includes("website") ? "Scanned" : "Logos, colors, links"],
     ["mailer", "Print PDF", hasMailer ? `${c.mailer.pieces.length} pieces` : "Copy, amounts, appeal code"],
     ["stories", "Story files", videos ? `${videos} videos` : "Videos and transcripts"],
   ];
@@ -630,7 +628,7 @@ export function AutofillModal({ tab: first = "website", startUrl, onClose }: { t
     <Modal title="Autofill" onClose={onClose}>
       <p className="muted" style={{ margin: 0 }}>Start from what the client already has. Nothing is applied until you review it here, and you can change any of it afterwards.</p>
       <div className="af-tabs" role="tablist">
-        {tabs.map(([id, label, sub]) => (
+        {tabs.filter(([id]) => !(WEB && id === "website")).map(([id, label, sub]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}><b>{label}</b><small>{sub}</small></button>
         ))}
       </div>

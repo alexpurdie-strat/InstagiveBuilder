@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ExportInfo, Job } from "../../shared/api.ts";
 import { DEFAULT_STRINGS, today, type Strings } from "../../shared/schema.ts";
 import { countBy, plainMsg, stepName, type Issue } from "../../shared/validate.ts";
-import { api, waitJob } from "../api.ts";
+import { WEB, api, exportFileUrl, waitJob } from "../api.ts";
 import { Icon, JobView, More, Section, Text, Toggle } from "../fields.tsx";
 import { useEd } from "../store.ts";
 import { Head } from "./index.tsx";
@@ -87,14 +87,14 @@ export function ExportEditor() {
             <dt>Exported</dt><dd>{new Date(exp.at).toLocaleString()}</dd>
             <dt>Version</dt><dd>{exp.version}</dd>
             <dt>Files</dt><dd>{exp.files} · {(exp.bytes / 1048576).toFixed(1)} MB</dd>
-            <dt>Folder</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{exp.dir}</dd>
+            {!WEB && <><dt>Folder</dt><dd className="mono" style={{ wordBreak: "break-all" }}>{exp.dir}</dd></>}
           </dl>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
             <a className="btn sm" href={exp.url} target="_blank" rel="noreferrer">{Icon.ext}Open the export</a>
-            <a className="btn sm" href={`/exports/${encodeURIComponent(slug)}/${zipName}`} download>Download zip</a>
-            <button className="btn sm" onClick={() => api.reveal(exp.dir).catch((e) => toast(e.message))}>{Icon.folder}Show in Finder</button>
+            <a className="btn sm" href={exportFileUrl(slug, zipName || "")} download>Download zip</a>
+            {!WEB && <button className="btn sm" onClick={() => api.reveal(exp.dir).catch((e) => toast(e.message))}>{Icon.folder}Show in Finder</button>}
           </div>
-          <small className="muted">Upload the folder’s contents to the published URL (GitHub Pages works as is). The README inside lists the checks.</small>
+          <small className="muted">{WEB ? "Unzip it and upload what’s inside" : "Upload the folder’s contents"} to the published URL (GitHub Pages works as is). The README inside lists the checks.</small>
         </div>}
       </Section>
 

@@ -19,6 +19,7 @@
    DELETE /api/clients/:slug                        -> { ok }    (moves the folder to clients/.trash/)
    POST   /api/projects/:slug/use-client { client } -> UseClientResult   (copy a saved client's files in; returns its parts)
    POST   /api/projects/:slug/logo-info { paths }   -> { logos: SiteLogo[] }  (uploaded logo files: shape, colors, slot)
+   POST   /api/projects/:slug/clear-white { path }  -> { asset: AssetInfo; changed }  (a logo mark with its white box cleared)
    POST   /api/projects/:slug/scan-site ScanSiteReq -> SiteScan   (reads the client's site; logos land in uploads/site/)
    POST   /api/projects/:slug/transcribe TranscribeReq -> { job: Job }   result: TranscribeResult (whisper.cpp, on this machine)
    POST   /api/projects/:slug/copy-files CopyFilesReq  -> { assets: AssetInfo[] }  (another campaign's files, same paths)
@@ -34,6 +35,7 @@ import type { AssetInfo, Config, ExportInfo, Piece, ProcessInfo, Project, QrSpot
 
 export interface EnvInfo {
   ffmpeg: boolean; ffprobe: boolean; poppler: boolean; zip: boolean; root: string;
+  web?: boolean;               // the browser version: files are read and kept in the browser, with no server behind it
   whisper: boolean;            // whisper.cpp and a speech model are both present
   whisperModel: string | null; // e.g. "small.en"
 }

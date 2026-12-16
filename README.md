@@ -12,12 +12,28 @@ npm run seed:komen   # optional, local only: the Komen reference project (needs 
 npm start            # http://localhost:5280
 ```
 
+## Run it from a link
+
+The same builder also runs as a static site, with nothing to install. `npm run build:pages` writes it to `dist/`, and `.github/workflows/pages.yml` builds and publishes it to GitHub Pages on every push to `main` (the repository's Pages source must be set to GitHub Actions). `npm run preview:pages` serves the built site at http://localhost:5281 to check it first.
+
+In that version the browser does the work the local server does here:
+
+- **Campaigns stay in that browser.** They're kept in the browser's own storage on that computer, so they aren't shared between people or devices and aren't backed up. Download the zip from the Export step to hand a campaign on. Clearing site data removes them, a private window may not keep them, and Safari can clear a site's storage after a week without a visit.
+- **The link is public.** Anyone who has it can open the builder. They see only their own campaigns.
+- **Deleting is final.** There is no trash: a deleted campaign or client is gone, and saving a client again replaces the earlier copy.
+- **Print PDFs** are drawn and read by pdf.js instead of poppler, with the same TrimBox crop, sizes and headline rules.
+- **Videos** are converted by the browser's own encoder (WebCodecs) to 720×1280 H.264 with AAC, with a poster. Loudness is measured the same way (BS.1770) and brought to −16 LUFS with one gain and a limiter at −1.5 dBFS, so a clip with loud peaks can land a little under the target. It needs a current Chrome, Edge or Safari.
+- **Not available:** reading the client's website (a page can't fetch another site), making transcripts from the audio (transcript files still work), and "Show in Finder".
+
+The local version is unchanged and is still the one to use for the website scan and automatic transcripts.
+
 ## How it fits together
 
 | Path | What it is |
 | --- | --- |
-| `shared/` | The config schema and defaults, color math (contrast, derived link/tint), fonts, and the validator for the blueprint's §14.2 rules. |
+| `shared/` | The config schema and defaults, color math (contrast, derived link/tint), fonts, and the validator for the blueprint's §14.2 rules. Also the logic both the server and the browser version run: page rendering, print-text layout, the logo and color finder, QR drawing, loudness, and the export README. |
 | `runtime/` | The Instagive page itself (`instagive.js` + `instagive.css`). It reads one config object. The builder preview and the export run this same code. |
+| `src/web/` | The browser's stand-in for `server/`, used only by the static build: campaigns in IndexedDB, files served by a service worker (`public/sw.js`), PDFs with pdf.js, video with WebCodecs, zip in the page. |
 | `server/` | Vite middleware: project storage, uploads, the video pipeline (720×1280 H.264, two-pass loudnorm to −16 LUFS, poster), PDF import (TrimBox crop at 300 dpi), QR generation and burn-in, and export. |
 | `src/` | The builder UI: the five-step rail, one page of settings per step, and a live preview. The preview has three views: Preview, Journey and Fit check (the 13 QA sizes). |
 | `src/brand/` | RKD Group brand tokens and logos, copied unchanged from the rkd-web-tokens package. The builder's own styling uses only these. Don't edit them: update them from the brand hub. |
@@ -44,6 +60,10 @@ A green check marks each answer the files gave; hover it to see the source. Unde
 - **From logo files.** PNG, SVG or JPG files dropped with the rest go to the slot they fit: a wide one is the color logo, a square one the compact mark, a white one the white logo ("white", "reversed" or "mark" in the file name settles a close call). The color logo's own color becomes the main color. Logo files replace anything guessed from the print.
 - **From a saved client or the website.** Either one replaces what was guessed from the print.
 
+A compact mark supplied as a PNG, JPG or WebP on a white background has the white cleared, so it sits cleanly on the story header. The cleared copy is saved beside the original as `<name>-clear.png` and used in its place; the original file is kept. Only white that reaches the edge is cleared, so white inside the mark stays. SVG files are left as drawn.
+
+There is no typeface choice: every campaign uses Inter, with Caveat for the handwritten scan note. A campaign made earlier keeps the fonts already in its config.
+
 ### Saved clients
 
 On the Details page, "Save this client" keeps the client's name, brand, gift form, checkout, thank-you and payment page in `clients/<name>/` on this computer. The next campaign for that client starts with them: pick the client under "Saved clients" on the first page, or drop the new files and the setup page picks the saved client whose name matches the print. The campaign's own copy, stories, mailer and QR code are never saved with the client. Saving the same client again replaces it; the earlier version, and any client you remove, moves to `clients/.trash`. The folder is not in git.
@@ -54,7 +74,7 @@ The rail has five steps, in the order a campaign is put together. Each is one pa
 
 | Step | What's on the page |
 | --- | --- |
-| Details | The client's brand (name, logos, colors, typeface), then the campaign copy. |
+| Details | The client's brand (name, logos, colors), then the campaign copy. |
 | Mailer | The printed pieces on the desk: title, each piece's name and alt text, the QR hotspot. |
 | Stories | The stories as a row of circles across the top: pick one, drag to reorder, add one. Below, that story's video, title, credit and captions. The title is one line, with *asterisks* around the words to show in the client's color. |
 | Giving | The Give button, the gift page (amounts first), checkout and the thank-you. |
@@ -82,7 +102,7 @@ The QR code is made for you once the published address is the campaign's real on
 
 | Source | What it fills |
 | --- | --- |
-| Client website | Name and short name, logos (color, compact mark, white), primary color, typefaces (licensed fonts get the nearest Google match), payment page, footer and help links. Sites that block automated visits aren't read; add their logos and colors on the Details page. |
+| Client website | Name and short name, logos (color, compact mark, white), primary color, payment page, footer and help links. Sites that block automated visits aren't read; add their logos and colors on the Details page. |
 | Print PDF | One piece per page, named by what it looks like, with alt text from its printed copy and printed QR codes found. Then the logo and main color (when the brand is still empty), the headline, body, ask amounts, appeal code, match line and cap, reply line and signer, for review. |
 | Story files | Videos fill the placeholder stories in order. A transcript with the same file name (SRT, VTT or text) gives a title idea, the credit and, for placeholders, the script as timed captions. Videos without one are transcribed on this computer (below). |
 
