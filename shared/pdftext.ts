@@ -6,12 +6,14 @@
 import { decodeEntities } from "./extract.ts";
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
-export interface PageBoxes { page: number; media: Box; trim: Box; rot: number }
+/* trim is where the piece is cut. `cut` says how it was found: the file's own TrimBox, its crop marks
+   (shared/trimmarks.ts), or neither, in which case the trim is the whole page. */
+export interface PageBoxes { page: number; media: Box; trim: Box; rot: number; cut?: "box" | "marks" | "page" }
 export interface TextLine extends Box { text: string }
 /* One page: blocks of lines, in reading order */
 export type TextBlocks = TextLine[][];
 
-/* The TrimBox as a pixel crop of the rendered page (origin top-left, MediaBox, page rotation applied) */
+/* The trim as a pixel crop of the rendered page (origin top-left, MediaBox, page rotation applied) */
 export function trimCrop(b: PageBoxes, dpi = 300): { x: number; y: number; w: number; h: number } {
   const k = dpi / 72;
   // clamp the TrimBox to the MediaBox
