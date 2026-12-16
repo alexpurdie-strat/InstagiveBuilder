@@ -50,10 +50,18 @@ export function App() {
   const [env, setEnv] = useState<EnvInfo | null>(null);
   const [toastMsg, setToast] = useState<string | null>(null);
   const tTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const toast = useCallback((m: string) => {
-    setToast(m); clearTimeout(tTimer.current); tTimer.current = setTimeout(() => setToast(null), 4200);
+  const toast = useCallback((m: string, ms = 4200) => {
+    setToast(m); clearTimeout(tTimer.current); tTimer.current = setTimeout(() => setToast(null), ms);
   }, []);
   useEffect(() => { api.env().then(setEnv).catch(() => setEnv(null)); }, []);
+  /* main.tsx reloads the page when a newer build has replaced this one's files; say why it happened */
+  useEffect(() => {
+    try {
+      if (!sessionStorage.getItem("ig-updated")) return;
+      sessionStorage.removeItem("ig-updated");
+      toast("The builder was updated, so this page reloaded. Try that again.", 9000);
+    } catch { /* no session storage */ }
+  }, [toast]);
   return (
     <>
       {slug ? <Workspace key={slug} slug={slug} step={step} env={env} toast={toast} /> : fresh ? <StartBlank toast={toast} /> : <Home env={env} toast={toast} />}

@@ -69,9 +69,18 @@ const http = {
 
 function inBrowser(): typeof http {
   let loaded: Promise<typeof http> | null = null;
-  const backend = () => (loaded ??= import("./web/backend.ts").then((m) => m.backend));
+  const backend = () => (loaded ??= import("./web/backend.ts").then((m) => m.backend, (e) => { loaded = null; throw e; }));
+  /* When a part of the builder doesn't load, the browser's own words name a file, which helps nobody. main.tsx
+     reloads once for this; these words are for when that didn't cure it. */
+  const part = /dynamically imported module|importing a module script failed|failed to load module script/i;
   return new Proxy({} as typeof http, {
-    get: (_t, call: string) => async (...args: unknown[]) => ((await backend()) as Record<string, (...a: unknown[]) => unknown>)[call](...args),
+    get: (_t, call: string) => async (...args: unknown[]) => {
+      try { return await ((await backend()) as Record<string, (...a: unknown[]) => unknown>)[call](...args); }
+      catch (e) {
+        if (e instanceof Error && part.test(e.message)) throw new Error("Part of the builder didn’t load. Reload the page and try again.");
+        throw e;
+      }
+    },
   });
 }
 export const api: typeof http = WEB ? inBrowser() : http;

@@ -16,6 +16,8 @@ npm start            # http://localhost:5280
 
 The same builder also runs as a static site, with nothing to install. `npm run build:pages` writes it to `dist/`, and `.github/workflows/pages.yml` builds and publishes it to GitHub Pages on every push to `main` (the repository's Pages source must be set to GitHub Actions). `npm run preview:pages` serves the built site at http://localhost:5281 to check it first.
 
+Each publish replaces the site's files, so a tab opened before it still asks for the old ones. So does a page reopened within ten minutes of a publish, because GitHub Pages lets a browser keep the page that long. The first time such a page needs a part of the builder that's gone (reading a PDF, a video, the export), it fetches itself again, past the cache, onto the new build and says so; whatever was being added then has to be added again. Campaigns already saved are untouched.
+
 In that version the browser does the work the local server does here:
 
 - **Campaigns stay in that browser.** They're kept in the browser's own storage on that computer, so they aren't shared between people or devices and aren't backed up. Download the zip from the Export step to hand a campaign on. Clearing site data removes them, a private window may not keep them, and Safari can clear a site's storage after a week without a visit.
