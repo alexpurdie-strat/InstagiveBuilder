@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClientSummary, EnvInfo, ProjectSummary } from "../shared/api.ts";
-import { stageOf, type StepId } from "../shared/schema.ts";
+import { resolvedConfig } from "../shared/color.ts";
+import { stageOf, type Config, type QaRun, type StepId } from "../shared/schema.ts";
 import { isPublishedUrl, stepForPath } from "../shared/validate.ts";
 import { WEB, api, clientFileUrl, fileUrl, previewUrl } from "./api.ts";
 import rkdMark from "./brand/rkd-mark.svg";
 import { Editor } from "./editors/index.tsx";
 import { Icon, revealField } from "./fields.tsx";
 import { JourneyRail } from "./JourneyRail.tsx";
+import { FitRunner } from "./FitRunner.tsx";
 import { Preview } from "./Preview.tsx";
 import { Ctx, nav, useIssues, useProjectStore, type EditorCtx } from "./store.ts";
 import { AutofillModal, type AutofillTab } from "./Autofill.tsx";
@@ -251,9 +253,14 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
     return () => clearTimeout(t);
   }, [slug, pub, qrDue, qr?.ink, qr?.level]);
 
+  /* The fit check runs itself (FitRunner). Its results are saved with the campaign, without an undo step. */
+  const [fitBusy, setFitBusy] = useState(false);
+  const fitConfig = useMemo(() => project && (resolvedConfig(project.config) as Config), [project?.config]);
+  const fitDone = useCallback((qa: QaRun) => store.patchQuiet((d) => { d.qa = qa; }, "silent"), [store.patchQuiet]);
+
   const ctx = useMemo<EditorCtx | null>(() => project && ({
-    project, slug, update: store.update, patchQuiet: store.patchQuiet, issues, env, step, select, toast, autofill, reveal,
-  }), [project, slug, store.update, store.patchQuiet, issues, env, step, select, toast, autofill, reveal]);
+    project, slug, update: store.update, patchQuiet: store.patchQuiet, issues, fitBusy, env, step, select, toast, autofill, reveal,
+  }), [project, slug, store.update, store.patchQuiet, issues, fitBusy, env, step, select, toast, autofill, reveal]);
 
   if (store.error && !project) return <div className="home"><div className="top"><Mark /></div><div className="home-in"><h1>Couldn’t open “{slug}”</h1><p className="sub">{store.error}</p><button className="btn" onClick={() => go(null)}>All campaigns</button></div></div>;
   if (!ctx || !project) return <div className="home"><div className="top"><Mark /></div></div>;
@@ -283,6 +290,7 @@ function Workspace({ slug, step, env, toast }: { slug: string; step: StepId; env
         </div>
       </div>
       {af && <AutofillModal tab={af.tab} startUrl={af.url} onClose={() => setAf(null)} />}
+      {fitConfig && <FitRunner slug={slug} config={fitConfig} raw={project.config} saved={project.qa} onBusy={setFitBusy} onDone={fitDone} />}
     </Ctx.Provider>
   );
 }

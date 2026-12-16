@@ -356,7 +356,7 @@ export function LinkList({ path, label, hint }: { path: string; label: ReactNode
 export function Seg<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: ReactNode; icon?: ReactNode; title?: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="seg" role="group">
-      {options.map((o) => <button key={o.value} type="button" title={o.title} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.icon}{o.label}</button>)}
+      {options.map((o) => <button key={o.value} type="button" title={o.title} aria-label={o.label ? undefined : o.title} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.icon}{o.label ? <span>{o.label}</span> : null}</button>)}
     </div>
   );
 }

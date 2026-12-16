@@ -35,7 +35,8 @@ The local version is unchanged and is still the one to use for the website scan 
 | `runtime/` | The Instagive page itself (`instagive.js` + `instagive.css`). It reads one config object. The builder preview and the export run this same code. |
 | `src/web/` | The browser's stand-in for `server/`, used only by the static build: campaigns in IndexedDB, files served by a service worker (`public/sw.js`), PDFs with pdf.js, video with WebCodecs, zip in the page. |
 | `server/` | Vite middleware: project storage, uploads, the video pipeline (720×1280 H.264, two-pass loudnorm to −16 LUFS, poster), PDF import (TrimBox crop at 300 dpi), QR generation and burn-in, and export. |
-| `src/` | The builder UI: the five-step rail, one page of settings per step, and a live preview. The preview has three views: Preview, Journey and Fit check (the 13 QA sizes). |
+| `src/` | The builder UI: the five-step rail, one page of settings per step, and a live preview. The preview has two views, Preview and Journey. Phone and Desktop are on its toolbar and the other sizes are in the menu next to them. |
+| `tests/` | Tests for the code that reads files and judges the page: the print PDF reader, the logo finder, transcripts, the fit results and the export pieces. `npm test` runs them. |
 | `src/brand/` | RKD Group brand tokens and logos, copied unchanged from the rkd-web-tokens package. The builder's own styling uses only these. Don't edit them: update them from the brand hub. |
 | `projects/<slug>/` | One folder per campaign: `project.json` (config), `assets.json`, `assets/`, `qr/`, `uploads/`. Not in git. |
 | `clients/<slug>/` | One folder per saved client: `client.json` and its logo files. Not in git. |
@@ -94,6 +95,12 @@ The checklist on the Export page has two parts. "To fix" and "to do" are what th
 - No white logo: the mailer splash shows the color logo, as supplied, on white.
 - No appeal code, a long client name, a title too long for the story header, or an amount count other than six.
 
+### The fit check
+
+The builder measures the page at 13 screen sizes by itself, a couple of seconds after you stop editing: there is nothing to open or run. Anything that doesn't fit (a Give label that wraps, a header label that's cut off, a sub-line that pushes the button into the title) goes on the checklist as one line, on the step that fixes it, with the sizes it shows at. Its Go button opens that field and turns the preview to the first of those sizes. The header of the checklist says "Checking fit…" while a pass is running and "Fits 13 sizes" when the latest one found nothing. The results are saved with the campaign and written into the export's README.
+
+While a story is being edited the preview holds it on one frame, 1.2 seconds in. If the story's captions start earlier than that, the hold moves back to just before the title card leaves, so a title edit shows as you type it.
+
 The QR code is made for you once the published address is the campaign's real one, and made again when that address changes. The QR part of the Export page still has the ink, error correction and a Regenerate button. A code already placed on the print art is not replaced: press Update on that piece after the address changes.
 
 ## Autofill
@@ -118,6 +125,15 @@ npm run setup:transcribe            # small.en, 488 MB, checksum-verified into m
 `npm run setup:transcribe -- base.en` is smaller and faster; `-- small` is multilingual, for campaigns whose language isn't English. An 85-second story takes about 5 seconds on an M1 Pro.
 
 Nothing is written from scratch: every value comes from the client's site, print or recordings, and Autofill in the editor shows what it found before applying it. Filled fields carry no mark and there is nothing to press on a value that's right: change the ones that are wrong, on the setup page or later in the editor.
+
+## Tests
+
+```
+npm test             # the readers and checks in tests/, with Node's own test runner
+npm run typecheck
+```
+
+The tests read only the sample mailer in `examples/` and data made up in the test, never a client's files. `.github/workflows/check.yml` runs the type check, the tests and the static build on every pull request, and the Pages workflow runs the first two again before it publishes.
 
 ## Sample material
 

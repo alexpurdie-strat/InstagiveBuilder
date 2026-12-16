@@ -10,6 +10,7 @@
     "build:pages": "vite build --mode pages",
     "preview:pages": "vite preview --mode pages",
     "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/*.test.ts\"",
     "seed:komen": "node scripts/seed-komen.ts",
     "seed:blank": "node scripts/seed-blank.ts",
     "setup:transcribe": "node scripts/setup-transcribe.ts",

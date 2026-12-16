@@ -110,6 +110,21 @@ export function textRun(m: number[], str: string, width: number, font?: { ascent
   return run;
 }
 
+/* A page's text as runs, from pdf.js: `items` and `styles` are what getTextContent() gives, `toPage` is the
+   viewport's transform at scale 1 (PDF points, from the top left of the page as drawn). */
+export function runsFromItems(items: readonly unknown[], styles: Record<string, { ascent?: number; descent?: number } | undefined>, toPage: number[]): TextRun[] {
+  const out: TextRun[] = [];
+  const [a, b, c, d, e, f] = toPage;
+  for (const it of items as { str?: unknown; transform?: number[]; width?: number; fontName?: string }[]) {
+    if (!it || typeof it.str !== "string" || !it.transform) continue;
+    const t = it.transform;
+    const m = [a * t[0] + c * t[1], b * t[0] + d * t[1], a * t[2] + c * t[3], b * t[2] + d * t[3], a * t[4] + c * t[5] + e, b * t[4] + d * t[5] + f];
+    const run = textRun(m, it.str, it.width || 0, it.fontName ? styles[it.fontName] : null);
+    if (run) out.push(run);
+  }
+  return out;
+}
+
 /* ----- wide letterspacing -----
    A reader that meets widely tracked type ("C O M M U N I T Y  F U N D") reports a space after every letter, and
    often loses which of those spaces were between words. The letters are joined back up; where the word breaks

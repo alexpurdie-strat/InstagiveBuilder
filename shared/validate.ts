@@ -4,9 +4,11 @@
 import { storyLabels, type Config, type Project, type StepId } from "./schema.ts";
 import { contrast, resolveColors } from "./color.ts";
 import { stripTags } from "./rich.ts";
+import { fitFindings, fitWhere } from "./fit.ts";
 
 export type Level = "error" | "warn" | "info";
-export interface Issue { level: Level; step: StepId; path: string; msg: string }
+/* size: for something the fit check found, the first size it shows at, so the preview can go there */
+export interface Issue { level: Level; step: StepId; path: string; msg: string; size?: [number, number] }
 
 export const storyStep = (setIdx: number, storyIdx: number): StepId => `story:${setIdx}:${storyIdx}`;
 
@@ -158,9 +160,21 @@ export function validate(project: Project): Issue[] {
   if (/\bexample\.github\.io\b/.test(c.build.baseUrl)) add("warn", "qr", "build.baseUrl", "The published URL is still the example. Set where this campaign will live.");
 
 
-  /* Fit check results from the last QA run */
-  project.qa?.results.forEach((r) => r.issues.forEach((iss) =>
-    add(iss.level, "publish", "qa", `${r.w}×${r.h}: ${iss.msg}`)));
+  /* What the fit check found, one to-do per problem, on the step that fixes it */
+  for (const f of fitFindings(project.qa)) {
+    const story = f.story != null && c.storySets[0]?.stories[f.story] ? f.story : null;
+    const sp = `storySets.0.stories.${story ?? 0}`;
+    let step: StepId = "publish", path = "qa";
+    if (f.code === "cta-wraps") { step = "cta"; path = "cta.title"; }
+    else if (f.code === "panel-overflow") { step = "donate"; path = "donate.amounts"; }
+    else if (f.code === "rings") { step = storyStep(0, 0); path = sp + ".ring"; }
+    else if (f.code === "cta-overlap" && story == null) { step = "cta"; path = "cta.subtitle"; }
+    else if (story != null) {
+      step = storyStep(0, story);
+      path = sp + (f.code === "label-cut" ? ".label" : f.code === "cta-overlap" ? ".cta" : ".name");
+    }
+    out.push({ level: f.level, step, path, msg: `${f.msg} ${fitWhere(f.sizes)}`, size: f.sizes[0] });
+  }
   return out;
 }
 
