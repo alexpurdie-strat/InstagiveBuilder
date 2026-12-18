@@ -47,6 +47,16 @@ export interface Story {
 
 export interface StorySet { id: string; title: string; stories: Story[] }
 
+/* Button corners: one choice for the whole page. `r` is the radius of a button in px, `inner` that of the arrow box
+   inside the Give button. runtime/instagive.css carries the same numbers, under :root[data-corners]. */
+export type Corners = "sharp" | "soft" | "rounded";
+export const CORNERS: { id: Corners; label: string; r: number; inner: number }[] = [
+  { id: "sharp", label: "Sharp", r: 4, inner: 2 },
+  { id: "soft", label: "Soft", r: 12, inner: 5 },
+  { id: "rounded", label: "Rounded", r: 999, inner: 999 },
+];
+export const cornersOf = (c: Config) => CORNERS.find((k) => k.id === c.cta?.corners) ?? CORNERS[0];
+
 export interface QrSpot { left: number; top: number; width: number; height: number } // % of the piece
 
 export interface Piece {
@@ -102,7 +112,9 @@ export interface Config {
     name: string; headline: RichText; body: string; appealCode: string; appealTooltip: string;
     match: { enabled: boolean; text: string; raised: number; goal: number };
   };
-  cta: { title: string; subtitle: string };
+  /* arrow: the arrow box on the Give button's right; without it the label sits in the middle.
+     corners: the corners of every button on the page, the Give button's among them (see CORNERS). */
+  cta: { title: string; subtitle: string; arrow: boolean; corners: Corners };
   storySets: StorySet[];
   donate: {
     badges: string | null; badgesAlt: string;
@@ -229,7 +241,7 @@ export function blankConfig(orgName = "Your Organization"): Config {
       appealTooltip: "This code links your gift to the letter you received, so it’s credited to the right organization and appeal.",
       match: { enabled: false, text: "[Match line from the mailer]", raised: 0, goal: 0 },
     },
-    cta: { title: "Yes! I want to help", subtitle: "[Sub-line from the reply form]" },
+    cta: { title: "Yes! I want to help", subtitle: "[Sub-line from the reply form]", arrow: true, corners: "sharp" },
     storySets: [{ id: "1", title: "Option 1", stories: [blankStory(1), blankStory(2), blankStory(3)] }],
     donate: {
       badges: null, badgesAlt: "",

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import type { PdfPage, PdfResult } from "../../shared/api.ts";
 import { resolveColors } from "../../shared/color.ts";
 import { cssName } from "../../shared/fonts.ts";
-import { uid, type Piece, type QrSpot } from "../../shared/schema.ts";
+import { cornersOf, uid, type Piece, type QrSpot } from "../../shared/schema.ts";
 import { api, fileUrl, waitJob } from "../api.ts";
 import { ColorField, Field, Icon, Issues, JobView, Modal, Num, REVEAL, Text, Toggle } from "../fields.tsx";
 import { useEd } from "../store.ts";
@@ -84,7 +84,11 @@ export function MailerEditor() {
     if (e.button) return;
     e.preventDefault(); e.stopPropagation();
     try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* a pointer that's already gone */ }
-    const box = (e.currentTarget as Element).closest(".pz")!.getBoundingClientRect();
+    /* preventDefault keeps the browser from moving focus, so move it to the piece: a field left focused in the box
+       would otherwise take the next key, Delete included */
+    const pz = (e.currentTarget as Element).closest<HTMLElement>(".pz")!;
+    pz.focus({ preventScroll: true });
+    const box = pz.getBoundingClientRect();
     const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
     gest.current = { p, px: e.clientX, py: e.clientY, cx, cy, d0: Math.max(8, Math.hypot(e.clientX - cx, e.clientY - cy)), a0: Math.atan2(e.clientY - cy, e.clientX - cx), moved: false };
     setSel({ kind: "piece", id: p.id });
@@ -164,6 +168,28 @@ export function MailerEditor() {
       update((d) => { const q = d.config.mailer.pieces[si]; q.img = asset.path; q.imgSource = null; q.pxW = asset.w || q.pxW; q.pxH = asset.h || q.pxH; });
     } catch (e: any) { toast(e.message); }
   };
+  /* Deleting a piece: its trash button, or Delete / Backspace while it's selected (not while typing in a field,
+     and not with a dialog open). Undo brings it back. */
+  const deletePiece = (id: string) => {
+    const name = m.pieces.find((p) => p.id === id)?.name || "Piece";
+    update((d) => { const a = d.config.mailer.pieces, i = a.findIndex((p) => p.id === id); if (i >= 0) a.splice(i, 1); });
+    setSel(null);
+    toast(`Deleted “${name}”. Undo (⌘Z) brings it back.`);
+  };
+  const pickedId = sel?.kind === "piece" ? sel.id : null;
+  useEffect(() => {
+    if (!pickedId || live) return;
+    const on = (e: globalThis.KeyboardEvent) => {
+      if ((e.key !== "Delete" && e.key !== "Backspace") || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog,[role=dialog]")) return;
+      if (document.querySelector("dialog[open],[role=dialog][aria-modal=true]")) return;
+      e.preventDefault();
+      deletePiece(pickedId);
+    };
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  });
   const movePiece = (d: number) => {
     const to = si + d; if (si < 0 || to < 0 || to >= m.pieces.length) return;
     update((x) => { const a = x.config.mailer.pieces; const [p] = a.splice(si, 1); a.splice(to, 0, p); });
@@ -191,7 +217,7 @@ export function MailerEditor() {
       <div className="ed-head mhead">
         <div>
           <h2>Printed mailer</h2>
-          <p>Select anything on the mailer to change it; its settings open over the canvas. Drag a piece to place it, a corner to size it, the top handle to tilt it.</p>
+          <p>Select anything on the mailer to change it; its settings open over the canvas. Drag a piece to place it, a corner to size it, the top handle to tilt it. Delete removes the selected piece.</p>
         </div>
         <div className="mtools">
           <button className="btn sm" disabled={!m.enabled} onClick={() => pdfIn.current?.click()}>{Icon.upload}Import print PDF</button>
@@ -245,7 +271,7 @@ export function MailerEditor() {
               style={m.scanNote ? { color: m.scanNoteColor || c.brand.colors.ink, fontFamily: `"${cssName(c.brand.fonts.handwriting)}",${HAND}` } : undefined}>{m.scanNote || "Add a scan note"}</button>
             <span className="mc-qr" title="The QR code is made on the Export step">{c.qr.file ? <img src={fileUrl(slug, c.qr.file)} alt="" /> : Icon.qr}</span>
             <button type="button" className={`mc mc-open${is("open") ? " picked" : ""}`} aria-pressed={is("open")} onClick={() => pick("open")}
-              style={{ background: rc.primary, color: rc.onPrimary, fontFamily: `"${cssName(c.brand.fonts.body)}",system-ui,sans-serif` }}>{m.openLabel || "Add a label"}</button>
+              style={{ background: rc.primary, color: rc.onPrimary, borderRadius: cornersOf(c).r, fontFamily: `"${cssName(c.brand.fonts.body)}",system-ui,sans-serif` }}>{m.openLabel || "Add a label"}</button>
           </div>
         </div>}
 
@@ -261,7 +287,7 @@ export function MailerEditor() {
                 <button className="btn sm icon ghost" aria-label="Later in reading order" title="Later in reading order" disabled={si === m.pieces.length - 1} onClick={() => movePiece(1)}>{Icon.down}</button>
                 <button className="btn sm ghost" onClick={() => replaceIn.current?.click()}>{Icon.upload}Replace art</button>
                 <button className="btn sm ghost" aria-expanded={more} onClick={() => setMore(!more)}>More options</button>
-                <button className="btn sm icon ghost danger" aria-label="Delete piece" title="Delete piece" onClick={() => { update((d) => { d.config.mailer.pieces.splice(si, 1); }); setSel(null); }}>{Icon.trash}</button>
+                <button className="btn sm icon ghost danger" aria-label="Delete piece" title="Delete piece" onClick={() => piece && deletePiece(piece.id)}>{Icon.trash}</button>
               </>}
               {close}
             </header>

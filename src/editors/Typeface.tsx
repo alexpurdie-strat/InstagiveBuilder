@@ -8,7 +8,7 @@ import {
   samplesHref, typeKind, type TypeKind,
 } from "../../shared/fonts.ts";
 import { stripTags } from "../../shared/rich.ts";
-import type { Config } from "../../shared/schema.ts";
+import { cornersOf, type Config } from "../../shared/schema.ts";
 import { api, fileUrl } from "../api.ts";
 import { Field, Icon } from "../fields.tsx";
 import { useEd } from "../store.ts";
@@ -179,7 +179,7 @@ export function TypefaceEditor() {
         <small>{what}</small>
         {headline && <b style={{ fontFamily: stack(headFace(f)), fontWeight: headWeight(f) }}>{headline}</b>}
         {c.campaign.body && <p style={{ color: rc.body }}>{c.campaign.body}</p>}
-        <div className="give" style={{ background: rc.primary, color: rc.onPrimary }}>
+        <div className="give" style={{ background: rc.primary, color: rc.onPrimary, borderRadius: cornersOf(c).r }}>
           <strong>{c.cta.title}</strong>
           {c.cta.subtitle && <span>{c.cta.subtitle}</span>}
         </div>

@@ -94,6 +94,8 @@
       "--font-hand": `"${C.brand.fonts.handwriting}","Bradley Hand","Segoe Print",cursive`,
     };
     for (const k in vars) root.setProperty(k, vars[k]);
+    /* button corners, one choice for the whole page; instagive.css has the radii */
+    document.documentElement.setAttribute("data-corners", /^(soft|rounded)$/.test(C.cta.corners) ? C.cta.corners : "sharp");
     /* the client's own font files, when the campaign carries them (shared/fonts.ts writes the same rules) */
     {
       const FORMAT = { woff2: "woff2", woff: "woff", ttf: "truetype", otf: "opentype" };
@@ -218,7 +220,7 @@
                 <button class="iconbtn pp" id="ppBtn" aria-label="${esc(S.pause)}"><svg viewBox="0 0 24 24" id="ppIcon">${ICON.pause}</svg></button></div></div>
             <div class="tap" id="tap" aria-hidden="true"></div>
             <div class="hint" id="hint">${hint}</div>
-            <div class="ctaWrap" id="ctaWrap"><button class="cta" id="cta"><span class="t"><strong id="ctaTitle">${esc(C.cta.title)}</strong><small id="ctaSub"></small></span><span class="go">${ICON.arrow}</span></button></div>
+            <div class="ctaWrap" id="ctaWrap"><button class="cta${C.cta.arrow === false ? " plain" : ""}" id="cta"><span class="t"><strong id="ctaTitle">${esc(C.cta.title)}</strong><small id="ctaSub"></small></span>${C.cta.arrow === false ? "" : `<span class="go">${ICON.arrow}</span>`}</button></div>
             <div class="scrim" id="scrim"></div>
             <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
               <div class="grab"></div><button class="x" id="sheetClose" aria-label="${esc(S.closeCheckout)}">${ICON.x}</button>

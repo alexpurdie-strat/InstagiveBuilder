@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { ClientSummary } from "../../shared/api.ts";
 import { sameName } from "../../shared/client.ts";
 import { contrast, resolveColors } from "../../shared/color.ts";
-import { STAGES, stageOf, type StageId, type StepId } from "../../shared/schema.ts";
+import { CORNERS, STAGES, cornersOf, stageOf, type Corners, type StageId, type StepId } from "../../shared/schema.ts";
 import { storyStep } from "../../shared/validate.ts";
 import { Icon, AssetField, ColorField, Field, Issues, LinkList, More, Num, Rich, Section, Seg, Text, Toggle, useBind } from "../fields.tsx";
 import { parseStoryStep } from "../JourneyRail.tsx";
@@ -226,20 +226,50 @@ function CampaignEditor() {
 }
 
 /* ---------- Give button ---------- */
+/* The Give button as the page draws it (runtime/instagive.css, .cta), as wide as on a 375px phone */
+function GiveSample() {
+  const { project } = useEd();
+  const c = project.config, rc = resolveColors(c), k = cornersOf(c);
+  const arrow = c.cta.arrow !== false;
+  return (
+    <div className={`give-eg${arrow ? "" : " plain"}`} aria-hidden="true"
+      style={{ background: rc.primary, color: rc.onPrimary, borderRadius: k.r, fontFamily: `"${c.brand.fonts.body}", system-ui` }}>
+      <span className="t"><strong>{c.cta.title}</strong>{c.cta.subtitle && <small>{c.cta.subtitle}</small>}</span>
+      {arrow && <span className="go" style={{ background: rc.onPrimary, borderRadius: k.inner }}>
+        <svg viewBox="0 0 24 24" style={{ stroke: rc.primary }}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+      </span>}
+    </div>
+  );
+}
+
 function CtaEditor() {
   const { project } = useEd();
-  const c = project.config;
-  const rc = resolveColors(c);
+  const [, setCorners] = useBind<Corners>("cta.corners");
+  const [arrow, setArrow] = useBind<boolean | undefined>("cta.arrow");
+  const now = cornersOf(project.config).id;
   return <>
     <Head title="Give button">On every story, in the reply form’s own words.</Head>
     <div className="ed-body">
       <Section title="Label">
         <Text path="cta.title" label="Title" max={22} hint="One line at 18px bold in the 260px column." />
         <Text path="cta.subtitle" label="Sub-line" warn={44} hint="A story can swap this line in its own settings. The title stays the same on every story, so the button reads as one action." />
-        <div style={{ background: rc.primary, color: rc.onPrimary, borderRadius: 4, padding: "12px 16px", fontFamily: `"${c.brand.fonts.body}", system-ui`, width: 260 }}>
-          <div style={{ fontWeight: 700, fontSize: 18, lineHeight: 1.3 }}>{c.cta.title}</div>
-          <div style={{ fontSize: 13, opacity: 0.92 }}>{c.cta.subtitle}</div>
-        </div>
+        <GiveSample />
+      </Section>
+      <Section title="Shape">
+        {/* on unless switched off, as the page reads it */}
+        <Toggle label="Arrow on the right" desc="Switched off, the label sits in the middle of the button." checked={arrow !== false} onChange={setArrow} />
+        <Field label="Corners" path="cta.corners" hint="Every button on the page follows: the mailer’s open button, the amounts and the checkout buttons.">
+          <div className="faces shapes" role="radiogroup" aria-label="Corners">
+            {CORNERS.map((k) => (
+              <label key={k.id} className={`face${now === k.id ? " on" : ""}`}>
+                <input type="radio" name="corners" value={k.id} checked={now === k.id} onChange={() => setCorners(k.id)} />
+                <span className="sh" aria-hidden="true" style={{ borderRadius: Math.min(k.r / 2, 15) }} />
+                <span className="nm">{k.label}</span>
+                {now === k.id && <i aria-hidden="true">{Icon.check}</i>}
+              </label>
+            ))}
+          </div>
+        </Field>
       </Section>
     </div>
   </>;

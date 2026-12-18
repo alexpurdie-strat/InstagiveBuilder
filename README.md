@@ -101,6 +101,8 @@ The rail has five steps, in the order a campaign is put together. Each is one pa
 
 Each page opens on the few things that change from campaign to campaign. Everything else (the other logos and colors, a piece's exact numbers, giving options, dedication, sheet copy, interface text, build switches) is under "More options", closed, with working defaults. A closed "More options" row shows a count when something inside still needs attention, and opens by itself when something inside is broken.
 
+The Give button's card "Shape" has two settings. "Arrow on the right" (`cta.arrow`, on to begin with) shows or hides the arrow box; without it the label sits in the middle and the button stays the same height. "Corners" (`cta.corners`) is one choice for every button on the page, the Give button, the mailer's open button, the amounts and the checkout buttons alike: Sharp (4px, the default), Soft (12px) or Rounded (rounded all the way, with the arrow in a circle). The radii are in `shared/schema.ts` (`CORNERS`) for the builder and in `runtime/instagive.css` (`--r-btn`) for the page, and a test keeps the two in step.
+
 A story's two labels follow its title: the line next to the mark in the story header is the title (cut at a word if it's long), and the label under the story circle is the title's colored words when they're short, otherwise "Story 1", "Story 2". Write your own under the story's "More options" only to say it differently; clear the field to follow the title again.
 
 ### The mailer canvas

@@ -1,6 +1,7 @@
 /* What goes into the exported page: the config written into a script element, the QR code as vectors, and the
    level the browser version sets a story's sound to. */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fontFromName, fontSet, readFont } from "../shared/fontfile.ts";
 import { TYPE_KINDS, faceHref, fontsHref, kindFonts, ownFacesCss, ownFonts, samplesHref, typeKind } from "../shared/fonts.ts";
@@ -9,7 +10,7 @@ import { qrSquareSvg } from "../shared/qrsvg.ts";
 import { collectAssetPaths } from "../shared/files.ts";
 import { renderPageFrom, safeJson } from "../shared/render.ts";
 import { sanitizeRich, slugify, starsToEm } from "../shared/rich.ts";
-import { blankConfig, normalizeConfig } from "../shared/schema.ts";
+import { CORNERS, blankConfig, cornersOf, normalizeConfig } from "../shared/schema.ts";
 
 test("config JSON can't close its script element or break a line", () => {
   const v = { a: "</script><script>alert(1)</script>", b: "line break s" };
@@ -136,4 +137,23 @@ test("loudness: the gain reaches the target unless a peak would clip first", () 
   assert.equal(gainToTarget(-32, -20), 16);
   assert.equal(gainToTarget(-32, -14), 12.5, "held to 1.5 dB under full scale");
   assert.equal(gainToTarget(-10, -1), -6);
+});
+
+test("the Give button's arrow and the corners of the page's buttons", () => {
+  const c = blankConfig();
+  assert.deepEqual([c.cta.arrow, c.cta.corners], [true, "sharp"], "a new campaign: the arrow on, sharp corners");
+  /* a campaign saved before these existed keeps its arrow and gets sharp corners */
+  const old = normalizeConfig({ cta: { title: "Give now", subtitle: "" } } as never);
+  assert.deepEqual([old.cta.title, old.cta.arrow, old.cta.corners], ["Give now", true, "sharp"]);
+  const set = normalizeConfig({ cta: { arrow: false, corners: "rounded" } } as never);
+  assert.deepEqual([set.cta.arrow, set.cta.corners], [false, "rounded"]);
+  assert.deepEqual(CORNERS.map((k) => [k.id, k.r]), [["sharp", 4], ["soft", 12], ["rounded", 999]]);
+  assert.equal(cornersOf({ ...c, cta: { ...c.cta, corners: "pill" as never } }).id, "sharp", "a value it doesn't know is sharp");
+
+  /* the donor page's stylesheet carries the same radii, and its script reads both settings */
+  const css = readFileSync(new URL("../runtime/instagive.css", import.meta.url), "utf8");
+  const rule = (k: (typeof CORNERS)[number]) => `:root${k.id === "sharp" ? "" : `[data-corners="${k.id}"]`}{--r-btn:${k.r}px;--r-in:${k.inner}px}`;
+  for (const k of CORNERS) assert.ok(css.includes(rule(k)), rule(k));
+  const js = readFileSync(new URL("../runtime/instagive.js", import.meta.url), "utf8");
+  assert.ok(js.includes("C.cta.arrow === false") && js.includes('"data-corners"'));
 });
