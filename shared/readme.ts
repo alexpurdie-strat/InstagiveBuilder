@@ -68,6 +68,9 @@ export function readme(project: Project, extra: { missing: string[]; fontNote: s
   L.push("");
 
   L.push("## Fonts", "", extra.fontNote === "Google Fonts link" ? "Loaded from Google Fonts." : `Fonts are ${extra.fontNote}.`, "");
+  /* the client's own font files go out with the page, where any visitor's browser downloads them */
+  const own = project.config.brand.fonts.files?.length || 0;
+  if (own) L.push(`The page also serves the client's own font ${own === 1 ? "file" : "files"} (${own} in assets/fonts/). Anyone who opens the page can download ${own === 1 ? "it" : "them"}, so host it only on an address the client's web font license covers.`, "");
 
   L.push("## Host it", "");
   L.push("Upload the contents of this folder to any static host that answers HTTP range requests: GitHub Pages,");
