@@ -1,8 +1,8 @@
 /* RKD Group webfonts. GT Alpina, Early Sans and GT Alpina TW are licensed, so they load only from RKD's own webfont
    files: the ones the RKD website and the RKD Brand Hub serve. Don't copy them into this repo or load them from anywhere else.
    Offline, the token stacks fall back to Times New Roman, Arial and Courier New.
-   The builder only links to them: no copy is served from the builder's own address, local or hosted, and
-   scripts/check-hosted-fonts.ts fails the hosted build if a font file gets into it. */
+   Only the local builder loads this file (src/main.tsx); the hosted build leaves it out and links to none of
+   these files, and scripts/check-hosted-fonts.ts fails the publish if one gets in. */
 @font-face{font-family:"GT Alpina";font-weight:100;font-style:normal;font-display:swap;src:url("https://cdn.prod.website-files.com/6ada29cf04dea280c1c9051d/6ae8b5a108703013dd3cf6e3_GT-Alpina-Standard-Thin.woff2") format("woff2")}
 @font-face{font-family:"GT Alpina";font-weight:300;font-style:normal;font-display:swap;src:url("https://cdn.prod.website-files.com/6ada29cf04dea280c1c9051d/6ae8b5a197675781b715abb9_GT-Alpina-Standard-Light.woff2") format("woff2")}
 @font-face{font-family:"GT Alpina";font-weight:400;font-style:normal;font-display:swap;src:url("https://cdn.prod.website-files.com/6ada29cf04dea280c1c9051d/6ae8b5a197675781b715abc1_GT-Alpina-Standard-Regular.woff2") format("woff2")}

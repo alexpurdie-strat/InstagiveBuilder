@@ -3,8 +3,9 @@
    Neutrals are Editorial Black mixed into Warmth. Text pairs pass WCAG AA: muted text is 70% Editorial Black (≥5:1 on every surface here).
    Inspire Red marks focus, the current step and highlights only; no small text sits on it. Small-text buttons are Editorial Black or Legacy Red.
    Components follow the RKD Brand Hub (brand-hub80b91e.netlify.app): flat surfaces, hairline Editorial Black borders, 5px corners,
-   GT Alpina on buttons and titles, Early Sans for reading, GT Alpina TW for eyebrows numbered "01 // Section". */
-@import "./brand/rkd-fonts.css";
+   GT Alpina on buttons and titles, Early Sans for reading, GT Alpina TW for eyebrows numbered "01 // Section".
+   Those three faces are licensed. src/main.tsx loads them in the local builder only; the hosted build shows the token
+   stacks' fallbacks (Times New Roman, Arial, Courier New). */
 @import "./brand/rkd-tokens.css";
 :root{
   --warmth:var(--rkd-color-warmth); --ink:var(--rkd-color-editorial-black); --red:var(--rkd-color-inspire-red); --legacy:var(--rkd-color-legacy-red);

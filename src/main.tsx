@@ -4,6 +4,11 @@ import { App } from "./App.tsx";
 import { WEB } from "./api.ts";
 import "./styles.css";
 
+/* RKD's licensed webfonts, in the local builder only. The hosted build (GitHub Pages) is an outside site, so it
+   doesn't load RKD's font files and shows the token stacks' fallbacks; this line is compiled out of it, and
+   scripts/check-hosted-fonts.ts fails the publish if a link to them gets in another way. */
+if (import.meta.env.MODE !== "pages") import("./brand/rkd-fonts.css");
+
 /* A tab opened before the builder was last published still asks for that build's files, and the publish took
    them away. So does a page reopened within ten minutes of a publish: GitHub Pages lets a browser keep the old
    page that long. The first time a part of the builder fails to load, fetch the page again at an address no cache
